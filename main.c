@@ -4,10 +4,16 @@
 #include <ncurses.h>
 #include <stdbool.h>
 #include <ctype.h>
+#include "set.c"
 
 #define PLAYERS_LENGTH 60
 #define TEAMS_LENGTH 30
 #define COLUMNS_LENGTH 22
+
+static const char *const teams[TEAMS_LENGTH] = {
+    "ATL", "BOS", "BRK", "CHI", "CHO", "CLE", "DAL", "DEN", "DET", "GSW",
+    "HOU", "IND", "LAC", "LAL", "MEM", "MIA", "MIL", "MIN", "NOP", "NYK",
+    "OKC", "ORL", "PHI", "PHX", "POR", "SAC", "SAS", "TOR", "UTA", "WAS"};
 
 char *getPlayerName(void)
 {
@@ -20,13 +26,13 @@ char *getPlayerName(void)
   return name;
 }
 
-void printPlayers(char *players[], bool available[], int max_width)
+void printPlayers(char *players[], struct HashSet *drafted, int max_width)
 
 {
   int curr_width = 0;
   for (int i = 0; i < PLAYERS_LENGTH; i++)
   {
-    if (available[i])
+    if (contains(drafted, players[i]))
     {
       if (curr_width < max_width)
         printf("%s, ", players[i]);
@@ -41,8 +47,24 @@ void printPlayers(char *players[], bool available[], int max_width)
   printf("\n\n");
 }
 
-void printTeams(char *teams[])
+// using static const teams
+void printTeams()
 {
+  int columns = 0;
+  for (int i = 0; i < TEAMS_LENGTH; i++)
+  {
+    if (columns < 5)
+    {
+      printf("%s,", teams[i]);
+      columns++;
+    }
+    else
+    {
+      printf("%s\n", teams[i]);
+      columns = 0;
+    }
+  }
+  printf("\n");
 }
 
 bool playerNameComparison(char *player_name, char *pick_name)
@@ -143,46 +165,69 @@ int main()
         lineNumber++;
       }
       // printf("first pick: %s\n", players[0]);
-      bool available[60];
-      for (int i = 0; i < 60; i++)
-      {
-        available[i] = true;
-      }
+      // bool available[60];
+
+      struct HashSet drafted;
+      initHashSet(&drafted, 60);
+
+      // for (int i = 0; i < 60; i++)
+      // {
+      //   available[i] = true;
+      // }
 
       printf("Available players: \n\n");
-      printPlayers(players, available, 5);
+      printPlayers(players, &drafted, 5);
 
       int pick = 1;
 
       char *player_name = malloc(60 * sizeof(char));
       // use the teams 3 letter abbrev. ex. PHI or SAS
-      char *team_select = malloc(3 * sizeof(char));
+      char *team_select = malloc(4 * sizeof(char));
+      printTeams();
       printf("Select your team to run: ");
-      printTeams(teams) do
+      fgets(team_select, 4, stdin);
+      printf("Team is %s\n", team_select);
+      do
       {
-        printf("In '2025' - Enter pick for %s (current spot is #%d): ", on_the_clock[pick - 1], pick);
-        fgets(player_name, 60, stdin);
-        char *newline = strchr(player_name, '\n');
-        if (newline != NULL)
-          *newline = '\0';
-
-        for (int i = 0; i < PLAYERS_LENGTH; i++)
+        if (strcmp(team_select, on_the_clock[pick - 1]) == 0)
         {
-          if (available[i] && playerNameComparison(players[i], player_name))
+          printf("In '2025' - Enter pick for %s (current spot is #%d): ", on_the_clock[pick - 1], pick);
+          fgets(player_name, 60, stdin);
+          char *newline = strchr(player_name, '\n');
+          if (newline != NULL)
+            *newline = '\0';
+
+          for (int i = 0; i < PLAYERS_LENGTH; i++)
           {
-            available[i] = false;
-            printf("\n\nSelected %s\n\n", players[i]);
-            pick++;
-            break;
+            if (playerNameComparison(players[i], player_name))
+            {
+              addValue(&drafted, players[i]);
+              printf("\n\nSelected %s\n\n", players[i]);
+              break;
+            }
+          }
+          printPlayers(players, &drafted, 5);
+        }
+        else
+        {
+          // computer needs to pick
+          // for now pick based on original order
+          for (int i = 0; i < PLAYERS_LENGTH; i++)
+          {
+            if (!contains(&drafted, players[i]))
+            {
+              addValue(&drafted, players[i]);
+              printf("\nPlayer selected: %s\n", players[i]);
+              break;
+            }
           }
         }
-        printPlayers(players, available, 5);
-      }
-      while (strcmp(player_name, "quit") != 0 || pick > 60)
-        ;
+        pick++;
+
+      } while (strcmp(player_name, "quit") != 0 || pick > 60);
 
       free(player_name);
-
+      freeSet(&drafted);
       fclose(draftCSV);
       freeCharacterArray(players, 60);
       freeCharacterArray(columns, 22);
