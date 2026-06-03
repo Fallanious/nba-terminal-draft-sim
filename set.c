@@ -37,10 +37,9 @@ void initHashSet(struct HashSet *hs, int capacity)
   }
 }
 
-int generateHash(char *value)
+unsigned long generateHash(char *value)
 {
   unsigned long hash = 5381;
-
   while (*value != '\0')
   {
     unsigned char c = (unsigned char)*value;
@@ -48,12 +47,12 @@ int generateHash(char *value)
     value++;
   }
 
-  return (int)hash;
+  return hash;
 }
 
 bool contains(struct HashSet *set, char *value)
 {
-  int index = generateHash(value) % set->capacity;
+  int index = generateHash(value) % (size_t)set->capacity;
   struct Node *curr = set->buckets[index];
   while (curr != NULL)
   {
@@ -69,7 +68,7 @@ void addValue(struct HashSet *set, char *value)
   // generate hash find bucket via hash and then loop until next of bucket node is null
   if (contains(set, value))
     return;
-  int index = generateHash(value) % set->capacity;
+  int index = generateHash(value) % (size_t)set->capacity;
   struct Node *to_add = malloc(sizeof(struct Node));
   if (to_add != NULL)
   {
@@ -93,4 +92,21 @@ void freeSet(struct HashSet *set)
     }
   }
   free(set->buckets);
+}
+
+void printSet(struct HashSet *set)
+{
+  printf("{ ");
+  int bucket = 0;
+  while (bucket < set->capacity)
+  {
+    struct Node *copy = set->buckets[bucket];
+    while (copy != NULL)
+    {
+      printf(" %s ", copy->value);
+      copy = copy->next;
+    }
+    bucket++;
+  }
+  printf(" }\n\n");
 }

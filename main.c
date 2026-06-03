@@ -32,7 +32,7 @@ void printPlayers(char *players[], struct HashSet *drafted, int max_width)
   int curr_width = 0;
   for (int i = 0; i < PLAYERS_LENGTH; i++)
   {
-    if (contains(drafted, players[i]))
+    if (players[i] != NULL && !contains(drafted, players[i]))
     {
       if (curr_width < max_width)
         printf("%s, ", players[i]);
@@ -135,9 +135,9 @@ int main()
 
       char buffer[250];
       int lineNumber = 1;
-      char *columns[COLUMNS_LENGTH];
-      char *players[PLAYERS_LENGTH];
-      char *on_the_clock[PLAYERS_LENGTH];
+      char *columns[COLUMNS_LENGTH] = {0};
+      char *players[PLAYERS_LENGTH] = {0};
+      char *on_the_clock[PLAYERS_LENGTH] = {0};
       while (fgets(buffer, sizeof(buffer), draftCSV))
       {
         char *tok = strtok(buffer, ",");
@@ -164,28 +164,23 @@ int main()
         }
         lineNumber++;
       }
-      // printf("first pick: %s\n", players[0]);
-      // bool available[60];
 
       struct HashSet drafted;
       initHashSet(&drafted, 60);
-
-      // for (int i = 0; i < 60; i++)
-      // {
-      //   available[i] = true;
-      // }
 
       printf("Available players: \n\n");
       printPlayers(players, &drafted, 5);
 
       int pick = 1;
 
-      char *player_name = malloc(60 * sizeof(char));
+      char player_name[60];
       // use the teams 3 letter abbrev. ex. PHI or SAS
-      char *team_select = malloc(4 * sizeof(char));
-      printTeams();
+      char team_select[16];
       printf("Select your team to run: ");
-      fgets(team_select, 4, stdin);
+      fgets(team_select, sizeof team_select, stdin);
+      team_select[strcspn(team_select, "\r\n")] = '\0'; // strip from the RIGHT buffer
+      printTeams();
+
       printf("Team is %s\n", team_select);
       do
       {
@@ -199,14 +194,22 @@ int main()
 
           for (int i = 0; i < PLAYERS_LENGTH; i++)
           {
-            if (playerNameComparison(players[i], player_name))
+            if (players[i] == NULL)
+              continue;
+            if (!playerNameComparison(players[i], player_name))
+              continue;
+            if (!contains(&drafted, players[i]))
             {
               addValue(&drafted, players[i]);
               printf("\n\nSelected %s\n\n", players[i]);
+              pick++;
               break;
             }
+            else
+            {
+              printf("Player: %s is not available\n\n", players[i]);
+            }
           }
-          printPlayers(players, &drafted, 5);
         }
         else
         {
@@ -214,19 +217,19 @@ int main()
           // for now pick based on original order
           for (int i = 0; i < PLAYERS_LENGTH; i++)
           {
-            if (!contains(&drafted, players[i]))
+            if (players[i] != NULL && !contains(&drafted, players[i]))
             {
               addValue(&drafted, players[i]);
-              printf("\nPlayer selected: %s\n", players[i]);
+              printf("\nPlayer selected: %s\n\n", players[i]);
+              pick++;
               break;
             }
           }
         }
-        pick++;
+        printf("Drafted: \n");
+        printSet(&drafted);
+      } while (strcmp(player_name, "quit") != 0 && pick <= 59);
 
-      } while (strcmp(player_name, "quit") != 0 || pick > 60);
-
-      free(player_name);
       freeSet(&drafted);
       fclose(draftCSV);
       freeCharacterArray(players, 60);
