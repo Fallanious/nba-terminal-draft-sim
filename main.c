@@ -5,6 +5,7 @@
 #include <stdbool.h>
 #include <ctype.h>
 #include "set.c"
+#include "filehelpers.c"
 
 #define PLAYERS_LENGTH 60
 #define TEAMS_LENGTH 30
@@ -124,6 +125,23 @@ int main()
       endwin();
     }
 
+    if (strcmp(command, "sim") == 0)
+    {
+      struct draftCSV sim;
+      initDraftCSV(&sim, "model/player_pool_2026.csv");
+      printf("initalized draftCSV with rows: %d and cols: %d\n\n", sim.num_rows, sim.num_columns);
+
+      for (int i = 0; i < sim.num_rows; i++)
+      {
+        for (int j = 0; j < sim.num_columns; j++)
+        {
+          printf("data row: %d, col: %d  : %s", i, j, sim.rows[i][j]);
+        }
+        printf("\n\n");
+      }
+      freeDraftCSV(&sim);
+    }
+
     if (strcmp(command, "2025") == 0)
     {
       FILE *draftCSV = fopen("drafts/nba2025.csv", "r");
@@ -229,6 +247,8 @@ int main()
         printf("Drafted: \n");
         printSet(&drafted);
       } while (strcmp(player_name, "quit") != 0 && pick <= 59);
+
+      printf("Draft complete\n\n");
 
       freeSet(&drafted);
       fclose(draftCSV);
