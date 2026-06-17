@@ -56,8 +56,6 @@ void initDraftCSV(struct draftCSV *d, char *filename)
     lineNumber++;
   }
 
-  printf("rows: %d, cols: %d\n\n", lineNumber, cols);
-
   allocDraftCSV(d, cols, lineNumber - 1);
 
   rewind(file);
