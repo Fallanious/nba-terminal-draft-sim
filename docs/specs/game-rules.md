@@ -14,7 +14,7 @@
 | Teams | 30 (NBA abbreviations) |
 | Rounds | 12 |
 | Total picks | 360 |
-| Draft order | Snake (see below) |
+| Draft order | Random shuffle (same order each round) |
 | Player pool | All players in pool CSV, ranked by model score |
 | Trades | Not supported — picks are final once made |
 
