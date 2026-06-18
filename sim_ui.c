@@ -571,13 +571,20 @@ static void ui_run_draft(const char *user_team, SimPool *sp)
     if (body_h < 1)
       body_h = 1;
 
-    int team_w = 14;
-    if (team_w > cols / 3)
-      team_w = cols / 3;
-    if (team_w < 10)
-      team_w = 10;
+    int team_w = 10;
+    if (team_w > cols / 5)
+      team_w = cols / 5;
+    if (team_w < 8)
+      team_w = 8;
 
-    int list_x = team_w + 2;
+    int picks_w = 28;
+    if (picks_w + team_w + 36 > cols)
+      picks_w = cols - team_w - 36;
+    if (picks_w < 16)
+      picks_w = 16;
+
+    int picks_x = team_w + 1;
+    int list_x = picks_x + picks_w + 2;
     int list_rows = body_h - 1;
     if (list_rows < 1)
       list_rows = 1;
@@ -619,11 +626,20 @@ static void ui_run_draft(const char *user_team, SimPool *sp)
     if (dr.last_msg[0] != '\0')
       mvprintw(1, 0, "%s", dr.last_msg);
 
+    int user_ix = team_name_to_ix(user_team);
+    int n_picks = user_ix >= 0 ? dr.roster_count[user_ix] : 0;
+
     mvprintw(2, 0, "Teams");
+    mvprintw(2, picks_x, "Your picks (%d/%d)", n_picks, SIM_ROUNDS);
     mvprintw(2, list_x, "Available players");
+
     mvprintw(body_top, team_w, "|");
+    mvprintw(body_top, picks_x + picks_w, "|");
     for (int r = body_top; r <= body_bottom; r++)
+    {
       mvprintw(r, team_w, "|");
+      mvprintw(r, picks_x + picks_w, "|");
+    }
 
     for (int i = 0; i < SIM_TEAMS && i < body_h; i++)
     {
@@ -640,6 +656,31 @@ static void ui_run_draft(const char *user_team, SimPool *sp)
         attroff(A_BOLD);
       if (strcmp(tm, user_team) == 0)
         attroff(COLOR_PAIR(3));
+    }
+
+    if (n_picks == 0)
+      mvprintw(body_top, picks_x, "(none yet)");
+    else
+    {
+      for (int i = 0; i < n_picks && i < list_rows; i++)
+      {
+        int pi = dr.roster[user_ix][i];
+        if (pi < 0)
+          continue;
+        SimPlayer *p = &sp->pool[pi];
+        int y = body_top + i;
+        if (y > body_bottom)
+          break;
+        attron(COLOR_PAIR(3));
+        mvprintw(y, picks_x, "%2d ", i + 1);
+        attroff(COLOR_PAIR(3));
+        int name_cols = picks_w - 3;
+        if (name_cols < 1)
+          name_cols = 1;
+        mvprintw_utf8_col(y, picks_x + 3, name_cols, p->name);
+      }
+      if (n_picks > list_rows)
+        mvprintw(body_bottom, picks_x, "+%d more", n_picks - list_rows);
     }
 
     mvprintw(body_top, list_x, "%4s  %6s  %3s  Player", "#", "Net", "Tm");
@@ -730,9 +771,25 @@ static void ui_run_draft(const char *user_team, SimPool *sp)
   }
 
   clear();
-  mvprintw(0, 0, "Draft complete!  %s drafted %d players.", user_team,
-           dr.roster_count[team_name_to_ix(user_team)]);
-  mvprintw(2, 0, "Press any key to exit.");
+  int user_ix = team_name_to_ix(user_team);
+  int n_picks = user_ix >= 0 ? dr.roster_count[user_ix] : 0;
+
+  mvprintw(0, 0, "Draft complete!  %s drafted %d players.", user_team, n_picks);
+  mvprintw(2, 0, "Your roster:");
+  if (n_picks == 0)
+    mvprintw(3, 2, "(none)");
+  else
+  {
+    for (int i = 0; i < n_picks; i++)
+    {
+      int pi = dr.roster[user_ix][i];
+      if (pi < 0)
+        continue;
+      SimPlayer *p = &sp->pool[pi];
+      mvprintw(3 + i, 2, "%2d.  %+6.2f  %3s  %s", i + 1, p->score, p->pos, p->name);
+    }
+  }
+  mvprintw(3 + n_picks + 1, 0, "Press any key to exit.");
   refresh();
   getch();
 
