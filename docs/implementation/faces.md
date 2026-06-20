@@ -15,23 +15,24 @@ Missing file → draw a generic silhouette (ASCII block or empty box).
 
 ## Target size
 
-- **Width:** 16–24 characters
-- **Height:** 8–12 lines
+- **Width:** 24 characters
+- **Height:** 14 lines (28 logical px tall via half-blocks)
+- **Style:** 12-tone shading, shadow lift, soft edges (min tone floor — less pure black)
 - Fits inside card panel without dominating the screen
 
 ## Generation pipeline (offline)
 
 Recommended tool chain:
 
-1. Source image — Basketball-Reference headshot URL or manual PNG
-2. Convert with **jp2a**, **ascii-image-converter**, or custom Python (Pillow + threshold)
-3. Save as plain text, one row per line
-4. Optional: map to half-block Unicode (`▀▄`) for 2× vertical resolution
+1. Source image — run `python model/scrape_headshots.py 2026` → `assets/headshots/{player_id}.jpg`
+2. Convert with half-block Unicode (`▀▄█`) via `python3 scripts/render_faces.py --all`
+3. Save as UTF-8 text, one terminal row per line (24 cols × 14 rows = 24×28 logical px)
 
-Example script location (to create): `scripts/render_faces.py`
+Example:
 
 ```bash
-jp2a --width=20 headshots/johnsja05.png > assets/faces/johnsja05.txt
+python3 scripts/render_faces.py wembavi01
+python3 scripts/render_faces.py --all
 ```
 
 ## Loading in C
@@ -47,7 +48,7 @@ Call when highlighted player changes; cache last loaded id to avoid re-read ever
 
 ## UTF-8
 
-If using half-blocks, ensure terminal UTF-8 and ncurses wide-char support (`ncursesw`). MVP can stick to ASCII `.#@` shades for compatibility.
+Half-block faces require a UTF-8 terminal (`setlocale(LC_ALL, "")` is set in `ui_init`).
 
 ## Scope
 
