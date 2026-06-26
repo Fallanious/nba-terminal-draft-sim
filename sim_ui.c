@@ -25,7 +25,7 @@
 #if SIM_SHOW_FACE
 #define SIM_PANEL_H (SIM_FACE_H + 2)
 #else
-#define SIM_PANEL_H 8
+#define SIM_PANEL_H 9
 #endif
 #define SIM_MIN_COLS 78
 #define SIM_LOGO_LINES 5
@@ -68,13 +68,14 @@ typedef struct
   double off;     /* predicted offensive on/off impact */
   double def_adj; /* predicted defensive cost (subtracted from net) */
   double mp;
+  double games; /* games played (fantasy per-game pool) */
   int age;
   int height; /* inches */
   double ts_pct;
   /* per-36 box averages */
-  double s2p, s3p, sft;
+  double s2p, s2pa, s3p, s3pa, sft, sfta;
   double sorb, sdrb, sast, sstl, sblk, stov, spf;
-  int rank; /* league: global net rank; rookie: fit rank for your team */
+  int rank;     /* league: global net rank; rookie: original draft pick # */
   int draft_pk; /* original draft slot (rookie sim), 0 if unknown */
 } SimPlayer;
 
@@ -112,7 +113,8 @@ typedef struct
   const char *features_path;
   const char *order_csv; /* NULL = random order each round */
   bool list_by_draft_pk;
-  const char *roster_features; /* prior-season CSV for team-specific fit */
+  bool rank_by_9cat; /* Yahoo H2H 9-cat z-score sum from per-game stats */
+  bool snake_draft;  /* fantasy: snake pick order, slot labels T1..Tn */
 } SimDraftConfig;
 
 static SimDraftConfig sim_cfg = {
@@ -122,13 +124,20 @@ static SimDraftConfig sim_cfg = {
     "model/player_features_2026.csv",
     NULL,
     false,
-    NULL,
+    false,
+    false,
 };
+
+static int sim_draft_teams = SIM_TEAMS;
+static char sim_draft_slots[SIM_TEAMS][8];
+
+static int team_pick_cap[SIM_TEAMS];
 
 typedef struct
 {
   int pick; /* next pick number, 1..total_picks+1 when done */
   char pick_teams[SIM_MAX_PICKS][8];
+  int pick_player[SIM_MAX_PICKS];        /* pool index per overall pick slot, -1 empty */
   int roster[SIM_TEAMS][SIM_MAX_ROUNDS]; /* pool index per pick slot, -1 empty */
   int roster_count[SIM_TEAMS];
   char last_msg[SIM_NAME_LEN + 32];
@@ -161,6 +170,29 @@ static double parse_double(const char *s)
   if (s == NULL || s[0] == '\0')
     return 0.0;
   return strtod(s, NULL);
+}
+
+static int draft_teams(void)
+{
+  return sim_draft_teams;
+}
+
+static void sim_init_draft_slots(int n)
+{
+  if (n < 2)
+    n = 2;
+  if (n > SIM_TEAMS)
+    n = SIM_TEAMS;
+  sim_draft_teams = n;
+  for (int i = 0; i < n; i++)
+    snprintf(sim_draft_slots[i], sizeof(sim_draft_slots[i]), "T%d", i + 1);
+}
+
+static const char *draft_slot_name(int ix)
+{
+  if (ix >= 0 && ix < sim_draft_teams)
+    return sim_draft_slots[ix];
+  return "?";
 }
 
 static int team_name_to_ix(const char *abbrev);
@@ -225,141 +257,6 @@ static bool load_player_models(SimModel *off, SimModel *def, double *def_trust,
   return off->n_terms > 0 && def->n_terms > 0;
 }
 
-#define SIM_POS_BUCKETS 3
-
-static double team_pos_baseline[SIM_TEAMS][SIM_POS_BUCKETS];
-static bool team_baselines_ready = false;
-
-static int pos_bucket_ix(const char *pos)
-{
-  char p[8];
-
-  if (pos == NULL || pos[0] == '\0')
-    return -1;
-  strncpy(p, pos, sizeof(p) - 1);
-  p[sizeof(p) - 1] = '\0';
-  trim(p);
-  {
-    char *dash = strchr(p, '-');
-    if (dash != NULL)
-      *dash = '\0';
-  }
-  for (int i = 0; p[i]; i++)
-    p[i] = (char)toupper((unsigned char)p[i]);
-
-  if (strcmp(p, "PG") == 0 || strcmp(p, "SG") == 0 || strcmp(p, "G") == 0)
-    return 0;
-  if (strcmp(p, "SF") == 0 || strcmp(p, "F") == 0)
-    return 1;
-  if (strcmp(p, "PF") == 0 || strcmp(p, "C") == 0)
-    return 2;
-  return -1;
-}
-
-static int team_name_to_ix(const char *abbrev);
-
-static bool load_team_rotation_baselines(const char *path, SimModel *off,
-                                         SimModel *def, double def_trust)
-{
-  struct draftCSV d;
-  double off_preds[SIM_MAX_PLAYERS];
-  double def_preds[SIM_MAX_PLAYERS];
-  double net_sum[SIM_TEAMS][SIM_POS_BUCKETS];
-  double mp_sum[SIM_TEAMS][SIM_POS_BUCKETS];
-  int nrows;
-
-  memset(&d, 0, sizeof(d));
-  memset(net_sum, 0, sizeof(net_sum));
-  memset(mp_sum, 0, sizeof(mp_sum));
-  memset(team_pos_baseline, 0, sizeof(team_pos_baseline));
-  team_baselines_ready = false;
-
-  initDraftCSV(&d, (char *)path);
-  if (d.num_rows <= 0)
-  {
-    freeDraftCSV(&d);
-    return false;
-  }
-
-  nrows = d.num_rows;
-  if (nrows > SIM_MAX_PLAYERS)
-    nrows = SIM_MAX_PLAYERS;
-
-  int col_team = csv_col_index(&d, "team");
-  int col_mp = csv_col_index(&d, "MP");
-  int col_pos = csv_col_index(&d, "Pos");
-  if (col_team < 0 || col_mp < 0)
-  {
-    freeDraftCSV(&d);
-    return false;
-  }
-
-  for (int r = 0; r < nrows; r++)
-  {
-    off_preds[r] = score_row(&d, r, off);
-    def_preds[r] = score_row(&d, r, def);
-  }
-
-  double def_mean = 0.0;
-  for (int r = 0; r < nrows; r++)
-    def_mean += def_preds[r];
-  def_mean /= nrows;
-
-  for (int r = 0; r < nrows; r++)
-  {
-    const char *team = d.rows[r][col_team];
-    double mp = parse_double(d.rows[r][col_mp]);
-    char pos[8] = "";
-    int team_ix;
-    int bucket;
-    double def_adj;
-    double net;
-
-    if (mp <= 0.0)
-      continue;
-    team_ix = team_name_to_ix(team);
-    if (team_ix < 0)
-      continue;
-    if (col_pos >= 0 && d.rows[r][col_pos])
-      strncpy(pos, d.rows[r][col_pos], sizeof(pos) - 1);
-    pos[sizeof(pos) - 1] = '\0';
-    bucket = pos_bucket_ix(pos);
-    if (bucket < 0)
-      continue;
-
-    def_adj = def_mean + (def_preds[r] - def_mean) * def_trust;
-    net = off_preds[r] - def_adj;
-    net_sum[team_ix][bucket] += net * mp;
-    mp_sum[team_ix][bucket] += mp;
-  }
-
-  freeDraftCSV(&d);
-
-  for (int t = 0; t < SIM_TEAMS; t++)
-  {
-    for (int b = 0; b < SIM_POS_BUCKETS; b++)
-    {
-      if (mp_sum[t][b] > 0.0)
-        team_pos_baseline[t][b] = net_sum[t][b] / mp_sum[t][b];
-    }
-  }
-
-  team_baselines_ready = true;
-  return true;
-}
-
-static double player_team_fit(const SimPlayer *p, int team_ix)
-{
-  int bucket;
-
-  if (!team_baselines_ready || team_ix < 0 || p == NULL)
-    return p->score;
-  bucket = pos_bucket_ix(p->pos);
-  if (bucket < 0)
-    return p->score;
-  return p->score - team_pos_baseline[team_ix][bucket];
-}
-
 static double score_row(struct draftCSV *d, int row, SimModel *m)
 {
   double total = m->bias;
@@ -386,6 +283,157 @@ static int cmp_player_score(const void *a, const void *b)
   return strcmp(pa->name, pb->name);
 }
 
+#define FANTASY_NCAT 9
+#define FANTASY_FGA_REF 10.0
+#define FANTASY_FTA_REF 4.0
+#define FANTASY_MP_WEIGHT 0.35
+#define FANTASY_G_WEIGHT 0.35
+#define FANTASY_TOV_WEIGHT 0.20 /* 0 = punt TOV on the big board */
+
+static void player_9cat_values(const SimPlayer *p, double out[FANTASY_NCAT])
+{
+  double fga = p->s2pa + p->s3pa;
+
+  out[0] = 2.0 * p->s2p + 3.0 * p->s3p + p->sft;      /* PTS */
+  out[1] = p->sorb + p->sdrb;                         /* REB */
+  out[2] = p->sast;                                   /* AST */
+  out[3] = p->sstl;                                   /* STL */
+  out[4] = p->sblk;                                   /* BLK */
+  out[5] = p->s3p;                                    /* 3PM */
+  out[6] = fga > 0.0 ? (p->s2p + p->s3p) / fga : 0.0; /* FG% */
+  out[7] = p->sfta > 0.0 ? p->sft / p->sfta : 0.0;    /* FT% */
+  out[8] = p->stov;                                   /* TOV */
+}
+
+static double fantasy_pct_weight(double attempts, double ref)
+{
+  double w = attempts / ref;
+  if (w > 1.0)
+    return 1.0;
+  if (w < 0.0)
+    return 0.0;
+  return w;
+}
+
+static double fantasy_opportunity(const SimPlayer *p)
+{
+  double mp = p->mp > 0.0 ? p->mp / 36.0 : 0.0;
+  double g = p->games > 0.0 ? p->games / 70.0 : 0.0;
+
+  if (mp > 1.0)
+    mp = 1.0;
+  if (g > 1.0)
+    g = 1.0;
+  double opp = sqrt(mp * g);
+  if (opp < 0.2)
+    opp = 0.2;
+  return opp;
+}
+
+static void fantasy_col_z(const double vals[SIM_MAX_PLAYERS][FANTASY_NCAT], int n,
+                          int col, double *mean, double *std)
+{
+  *mean = 0.0;
+  for (int i = 0; i < n; i++)
+    *mean += vals[i][col];
+  *mean /= n;
+
+  *std = 0.0;
+  for (int i = 0; i < n; i++)
+  {
+    double d = vals[i][col] - *mean;
+    *std += d * d;
+  }
+  *std = sqrt(*std / n);
+  if (*std < 1e-9)
+    *std = 1.0;
+}
+
+static void fantasy_series_z(const double *series, int n, double *mean, double *std)
+{
+  *mean = 0.0;
+  for (int i = 0; i < n; i++)
+    *mean += series[i];
+  *mean /= n;
+
+  *std = 0.0;
+  for (int i = 0; i < n; i++)
+  {
+    double d = series[i] - *mean;
+    *std += d * d;
+  }
+  *std = sqrt(*std / n);
+  if (*std < 1e-9)
+    *std = 1.0;
+}
+
+static void apply_9cat_ranking(SimPool *sp)
+{
+  int n = sp->pool_count;
+  if (n <= 0)
+    return;
+
+  double vals[SIM_MAX_PLAYERS][FANTASY_NCAT];
+  double mp_vals[SIM_MAX_PLAYERS];
+  double g_vals[SIM_MAX_PLAYERS];
+  double mean[FANTASY_NCAT];
+  double std[FANTASY_NCAT];
+  double mp_mean, mp_std, g_mean, g_std;
+
+  for (int i = 0; i < n; i++)
+  {
+    player_9cat_values(&sp->pool[i], vals[i]);
+    mp_vals[i] = sp->pool[i].mp;
+    g_vals[i] = sp->pool[i].games;
+  }
+
+  for (int c = 0; c < FANTASY_NCAT; c++)
+    fantasy_col_z(vals, n, c, &mean[c], &std[c]);
+  fantasy_series_z(mp_vals, n, &mp_mean, &mp_std);
+  fantasy_series_z(g_vals, n, &g_mean, &g_std);
+
+  for (int i = 0; i < n; i++)
+  {
+    const SimPlayer *p = &sp->pool[i];
+    double opp = fantasy_opportunity(p);
+    double fga = p->s2pa + p->s3pa;
+    double total = 0.0;
+
+    for (int c = 0; c < 6; c++)
+      total += ((vals[i][c] - mean[c]) / std[c]) * opp;
+
+    total += ((vals[i][6] - mean[6]) / std[6]) *
+             fantasy_pct_weight(fga, FANTASY_FGA_REF);
+    total += ((vals[i][7] - mean[7]) / std[7]) *
+             fantasy_pct_weight(p->sfta, FANTASY_FTA_REF);
+
+    total -= FANTASY_TOV_WEIGHT * ((vals[i][8] - mean[8]) / std[8]) * opp;
+
+    total += FANTASY_MP_WEIGHT * ((mp_vals[i] - mp_mean) / mp_std);
+    total += FANTASY_G_WEIGHT * ((g_vals[i] - g_mean) / g_std);
+
+    sp->pool[i].score = total;
+    sp->pool[i].off = 0.0;
+    sp->pool[i].def_adj = 0.0;
+  }
+
+  qsort(sp->pool, (size_t)n, sizeof(SimPlayer), cmp_player_score);
+  for (int i = 0; i < n; i++)
+    sp->pool[i].rank = i + 1;
+}
+
+static int cmp_player_draft_pk(const void *a, const void *b)
+{
+  const SimPlayer *pa = a;
+  const SimPlayer *pb = b;
+  int pka = pa->draft_pk > 0 ? pa->draft_pk : 9999;
+  int pkb = pb->draft_pk > 0 ? pb->draft_pk : 9999;
+
+  if (pka != pkb)
+    return pka - pkb;
+  return strcmp(pa->name, pb->name);
+}
+
 static bool build_pool(struct draftCSV *d, SimModel *off, SimModel *def,
                        double def_trust, SimPool *sp)
 {
@@ -398,8 +446,11 @@ static bool build_pool(struct draftCSV *d, SimModel *off, SimModel *def,
   int col_ht = csv_col_index(d, "Height");
   int col_ts = csv_col_index(d, "TS%");
   int col_2p = csv_col_index(d, "2P");
+  int col_2pa = csv_col_index(d, "2PA");
   int col_3p = csv_col_index(d, "3P");
+  int col_3pa = csv_col_index(d, "3PA");
   int col_ft = csv_col_index(d, "FT");
+  int col_fta = csv_col_index(d, "FTA");
   int col_orb = csv_col_index(d, "ORB");
   int col_drb = csv_col_index(d, "DRB");
   int col_ast = csv_col_index(d, "AST");
@@ -407,6 +458,7 @@ static bool build_pool(struct draftCSV *d, SimModel *off, SimModel *def,
   int col_blk = csv_col_index(d, "BLK");
   int col_tov = csv_col_index(d, "TOV");
   int col_pf = csv_col_index(d, "PF");
+  int col_g = csv_col_index(d, "G");
   int col_pk = csv_col_index(d, "draft_pk");
 
   if (col_player < 0 || col_team < 0 || col_mp < 0 || col_id < 0)
@@ -453,12 +505,16 @@ static bool build_pool(struct draftCSV *d, SimModel *off, SimModel *def,
     strncpy(p->pos, pos, 3);
     p->pos[3] = '\0';
     p->mp = parse_double(d->rows[r][col_mp]);
+    p->games = col_g >= 0 ? parse_double(d->rows[r][col_g]) : 0.0;
     p->age = col_age >= 0 ? (int)parse_double(d->rows[r][col_age]) : 0;
     p->height = col_ht >= 0 ? (int)parse_double(d->rows[r][col_ht]) : 0;
     p->ts_pct = col_ts >= 0 ? parse_double(d->rows[r][col_ts]) : 0.0;
     p->s2p = col_2p >= 0 ? parse_double(d->rows[r][col_2p]) : 0.0;
+    p->s2pa = col_2pa >= 0 ? parse_double(d->rows[r][col_2pa]) : 0.0;
     p->s3p = col_3p >= 0 ? parse_double(d->rows[r][col_3p]) : 0.0;
+    p->s3pa = col_3pa >= 0 ? parse_double(d->rows[r][col_3pa]) : 0.0;
     p->sft = col_ft >= 0 ? parse_double(d->rows[r][col_ft]) : 0.0;
+    p->sfta = col_fta >= 0 ? parse_double(d->rows[r][col_fta]) : 0.0;
     p->sorb = col_orb >= 0 ? parse_double(d->rows[r][col_orb]) : 0.0;
     p->sdrb = col_drb >= 0 ? parse_double(d->rows[r][col_drb]) : 0.0;
     p->sast = col_ast >= 0 ? parse_double(d->rows[r][col_ast]) : 0.0;
@@ -467,33 +523,51 @@ static bool build_pool(struct draftCSV *d, SimModel *off, SimModel *def,
     p->stov = col_tov >= 0 ? parse_double(d->rows[r][col_tov]) : 0.0;
     p->spf = col_pf >= 0 ? parse_double(d->rows[r][col_pf]) : 0.0;
     p->draft_pk = col_pk >= 0 ? (int)parse_double(d->rows[r][col_pk]) : 0;
-    off_preds[ix] = score_row(d, r, off);
-    def_preds[ix] = score_row(d, r, def);
+    if (!sim_cfg.rank_by_9cat)
+    {
+      off_preds[ix] = score_row(d, r, off);
+      def_preds[ix] = score_row(d, r, def);
+    }
     p->score = 0.0;
   }
 
   if (sp->pool_count == 0)
     return false;
 
-  double def_mean = 0.0;
-  for (int i = 0; i < sp->pool_count; i++)
-    def_mean += def_preds[i];
-  def_mean /= sp->pool_count;
-
-  for (int i = 0; i < sp->pool_count; i++)
+  if (sim_cfg.rank_by_9cat)
   {
-    double def_adj = def_mean + (def_preds[i] - def_mean) * def_trust;
-    sp->pool[i].off = off_preds[i];
-    sp->pool[i].def_adj = def_adj;
-    sp->pool[i].score = off_preds[i] - def_adj;
+    apply_9cat_ranking(sp);
+  }
+  else
+  {
+    double def_mean = 0.0;
+    for (int i = 0; i < sp->pool_count; i++)
+      def_mean += def_preds[i];
+    def_mean /= sp->pool_count;
+
+    for (int i = 0; i < sp->pool_count; i++)
+    {
+      double def_adj = def_mean + (def_preds[i] - def_mean) * def_trust;
+      sp->pool[i].off = off_preds[i];
+      sp->pool[i].def_adj = def_adj;
+      sp->pool[i].score = off_preds[i] - def_adj;
+    }
+
+    if (sim_cfg.list_by_draft_pk)
+      qsort(sp->pool, (size_t)sp->pool_count, sizeof(SimPlayer), cmp_player_draft_pk);
+    else
+      qsort(sp->pool, (size_t)sp->pool_count, sizeof(SimPlayer), cmp_player_score);
+
+    for (int i = 0; i < sp->pool_count; i++)
+    {
+      sp->pool[i].rank = sim_cfg.list_by_draft_pk && sp->pool[i].draft_pk > 0
+                             ? sp->pool[i].draft_pk
+                             : (i + 1);
+    }
   }
 
-  if (!sim_cfg.list_by_draft_pk)
-    qsort(sp->pool, (size_t)sp->pool_count, sizeof(SimPlayer), cmp_player_score);
-
   for (int i = 0; i < sp->pool_count; i++)
   {
-    sp->pool[i].rank = sim_cfg.list_by_draft_pk ? 0 : (i + 1);
     sp->drafted[i] = false;
     sp->order[i] = i;
   }
@@ -534,6 +608,8 @@ static int cmp_available(const void *a, const void *b)
 
 static const char *sort_label(SimSortMode mode)
 {
+  if (sim_cfg.rank_by_9cat)
+    return "9Cat";
   switch (mode)
   {
   case SIM_SORT_OFF:
@@ -559,50 +635,7 @@ static int cmp_draft_pk(const void *a, const void *b)
   return strcmp(pa->name, pb->name);
 }
 
-static int fit_sort_team_ix;
-
-static int cmp_team_fit_ix(const void *a, const void *b)
-{
-  int ia = *(const int *)a;
-  int ib = *(const int *)b;
-  double fa = player_team_fit(&sort_pool->pool[ia], fit_sort_team_ix);
-  double fb = player_team_fit(&sort_pool->pool[ib], fit_sort_team_ix);
-
-  if (fa > fb)
-    return -1;
-  if (fa < fb)
-    return 1;
-  return strcmp(sort_pool->pool[ia].name, sort_pool->pool[ib].name);
-}
-
-static void update_fit_ranks(SimPool *sp, int team_ix)
-{
-  int tmp[SIM_MAX_PLAYERS];
-  int n = 0;
-
-  if (team_ix < 0)
-    return;
-
-  for (int i = 0; i < sp->pool_count; i++)
-  {
-    if (!sp->drafted[i])
-      tmp[n++] = i;
-  }
-  if (n <= 1)
-  {
-    if (n == 1)
-      sp->pool[tmp[0]].rank = 1;
-    return;
-  }
-
-  sort_pool = sp;
-  fit_sort_team_ix = team_ix;
-  qsort(tmp, (size_t)n, sizeof(int), cmp_team_fit_ix);
-  for (int j = 0; j < n; j++)
-    sp->pool[tmp[j]].rank = j + 1;
-}
-
-static void rebuild_available(SimPool *sp, SimSortMode mode, int fit_team_ix)
+static void rebuild_available(SimPool *sp, SimSortMode mode)
 {
   int n = 0;
   for (int i = 0; i < sp->pool_count; i++)
@@ -612,39 +645,121 @@ static void rebuild_available(SimPool *sp, SimSortMode mode, int fit_team_ix)
   }
   sp->available_count = n;
   if (n <= 1)
-  {
-    if (n == 1 && sim_cfg.roster_features != NULL && fit_team_ix >= 0)
-      sp->pool[sp->order[0]].rank = 1;
     return;
-  }
   sort_pool = sp;
   sort_mode = mode;
   if (sim_cfg.list_by_draft_pk)
     qsort(sp->order, (size_t)n, sizeof(int), cmp_draft_pk);
   else
     qsort(sp->order, (size_t)n, sizeof(int), cmp_available);
-  if (sim_cfg.roster_features != NULL && fit_team_ix >= 0)
-    update_fit_ranks(sp, fit_team_ix);
+}
+
+static void normalize_team_abbr(char *tm)
+{
+  if (tm == NULL || tm[0] == '\0')
+    return;
+  if (strcmp(tm, "PHO") == 0)
+    strcpy(tm, "PHX");
+}
+
+static void draft_set_pick_caps_from_order(const DraftState *dr)
+{
+  for (int t = 0; t < SIM_TEAMS; t++)
+    team_pick_cap[t] = 0;
+
+  for (int p = 0; p < sim_cfg.total_picks; p++)
+  {
+    if (dr->pick_teams[p][0] == '\0')
+      continue;
+    int tix = team_name_to_ix(dr->pick_teams[p]);
+    if (tix >= 0)
+      team_pick_cap[tix]++;
+  }
+
+  for (int t = 0; t < SIM_TEAMS; t++)
+  {
+    if (team_pick_cap[t] == 0)
+      team_pick_cap[t] = sim_cfg.rounds;
+  }
+}
+
+static int team_max_picks(int team_ix)
+{
+  if (team_ix < 0)
+    return sim_cfg.rounds;
+  if (sim_cfg.order_csv != NULL)
+    return team_pick_cap[team_ix];
+  return sim_cfg.rounds;
 }
 
 static int team_name_to_ix(const char *abbrev)
 {
+  char tm[8];
+
+  if (abbrev == NULL)
+    return -1;
+  strncpy(tm, abbrev, sizeof(tm) - 1);
+  tm[sizeof(tm) - 1] = '\0';
+  normalize_team_abbr(tm);
+
+  if (sim_cfg.snake_draft)
+  {
+    for (int i = 0; i < sim_draft_teams; i++)
+    {
+      if (strcmp(sim_draft_slots[i], tm) == 0)
+        return i;
+    }
+    return -1;
+  }
+
   for (int i = 0; i < SIM_TEAMS; i++)
   {
-    if (strcmp(SIM_TEAM_LIST[i], abbrev) == 0)
+    if (strcmp(SIM_TEAM_LIST[i], tm) == 0)
       return i;
   }
   return -1;
 }
 
+static void draft_init_order_snake(DraftState *dr)
+{
+  int n = sim_draft_teams;
+  int order[SIM_TEAMS];
+
+  /* T1 -> pick 1, T2 -> pick 2, ... snake reverses each round. */
+  for (int i = 0; i < n; i++)
+    order[i] = i;
+
+  dr->pick = 1;
+  dr->last_msg[0] = '\0';
+  for (int t = 0; t < SIM_TEAMS; t++)
+  {
+    dr->roster_count[t] = 0;
+    for (int r = 0; r < SIM_MAX_ROUNDS; r++)
+      dr->roster[t][r] = -1;
+  }
+
+  for (int p = 0; p < sim_cfg.total_picks; p++)
+  {
+    int rnd = p / n;
+    int pos = p % n;
+    int slot = (rnd % 2 == 0) ? pos : (n - 1 - pos);
+    int team_ix = order[slot];
+
+    dr->pick_player[p] = -1;
+    strncpy(dr->pick_teams[p], draft_slot_name(team_ix), 7);
+    dr->pick_teams[p][7] = '\0';
+  }
+}
+
 static void draft_init_order_random(DraftState *dr, unsigned seed)
 {
+  int n = draft_teams();
   int order[SIM_TEAMS];
-  for (int i = 0; i < SIM_TEAMS; i++)
+  for (int i = 0; i < n; i++)
     order[i] = i;
 
   srand(seed);
-  for (int i = SIM_TEAMS - 1; i > 0; i--)
+  for (int i = n - 1; i > 0; i--)
   {
     int j = rand() % (i + 1);
     int tmp = order[i];
@@ -663,7 +778,8 @@ static void draft_init_order_random(DraftState *dr, unsigned seed)
 
   for (int p = 0; p < sim_cfg.total_picks; p++)
   {
-    int slot = p % SIM_TEAMS;
+    dr->pick_player[p] = -1;
+    int slot = p % n;
     strncpy(dr->pick_teams[p], SIM_TEAM_LIST[order[slot]], 7);
     dr->pick_teams[p][7] = '\0';
   }
@@ -699,7 +815,10 @@ static bool draft_init_order_csv(DraftState *dr, const char *path)
   }
 
   for (int p = 0; p < sim_cfg.total_picks; p++)
+  {
+    dr->pick_player[p] = -1;
     dr->pick_teams[p][0] = '\0';
+  }
 
   for (int r = 0; r < d.num_rows; r++)
   {
@@ -712,6 +831,7 @@ static bool draft_init_order_csv(DraftState *dr, const char *path)
     strncpy(dr->pick_teams[pk - 1], tm, 7);
     dr->pick_teams[pk - 1][7] = '\0';
     trim(dr->pick_teams[pk - 1]);
+    normalize_team_abbr(dr->pick_teams[pk - 1]);
   }
 
   freeDraftCSV(&d);
@@ -721,6 +841,7 @@ static bool draft_init_order_csv(DraftState *dr, const char *path)
     if (dr->pick_teams[p][0] == '\0')
       return false;
   }
+  draft_set_pick_caps_from_order(dr);
   return true;
 }
 
@@ -728,7 +849,11 @@ static void draft_init_order(DraftState *dr, unsigned seed)
 {
   if (sim_cfg.order_csv != NULL && draft_init_order_csv(dr, sim_cfg.order_csv))
     return;
-  draft_init_order_random(dr, seed);
+  if (sim_cfg.snake_draft)
+    draft_init_order_snake(dr);
+  else
+    draft_init_order_random(dr, seed);
+  draft_set_pick_caps_from_order(dr);
 }
 
 static int roster_pos_count(const DraftState *dr, const SimPool *sp, int team_ix,
@@ -749,31 +874,29 @@ static int roster_pos_count(const DraftState *dr, const SimPool *sp, int team_ix
 
 static int cpu_pick(SimPool *sp, const DraftState *dr, int team_ix)
 {
-  rebuild_available(sp, SIM_SORT_NET, -1);
+  rebuild_available(sp, SIM_SORT_NET);
   if (sp->available_count == 0)
     return -1;
 
-  int best_ix = -1;
-  double best_val = -1e9;
-  bool use_fit = sim_cfg.roster_features != NULL;
+  if (sim_cfg.list_by_draft_pk)
+  {
+    for (int i = 0; i < sp->available_count; i++)
+    {
+      int pi = sp->order[i];
+      SimPlayer *p = &sp->pool[pi];
+      if (p->pos[0] == '\0' || roster_pos_count(dr, sp, team_ix, p->pos) < 2)
+        return pi;
+    }
+    return sp->order[0];
+  }
 
   for (int i = 0; i < sp->available_count; i++)
   {
     int pi = sp->order[i];
     SimPlayer *p = &sp->pool[pi];
-    double val = use_fit ? player_team_fit(p, team_ix) : p->score;
-
-    if (p->pos[0] != '\0' && roster_pos_count(dr, sp, team_ix, p->pos) >= 2)
-      continue;
-    if (val > best_val)
-    {
-      best_val = val;
-      best_ix = pi;
-    }
+    if (p->pos[0] == '\0' || roster_pos_count(dr, sp, team_ix, p->pos) < 2)
+      return pi;
   }
-
-  if (best_ix >= 0)
-    return best_ix;
 
   return sp->order[0];
 }
@@ -784,26 +907,30 @@ static void draft_apply_pick(DraftState *dr, SimPool *sp, int team_ix, int pool_
     return;
 
   int round_ix = dr->roster_count[team_ix];
-  if (round_ix >= sim_cfg.rounds)
+  if (round_ix >= team_max_picks(team_ix))
     return;
 
   sp->drafted[pool_ix] = true;
   dr->roster[team_ix][round_ix] = pool_ix;
   dr->roster_count[team_ix]++;
+  if (dr->pick >= 1 && dr->pick <= sim_cfg.total_picks)
+    dr->pick_player[dr->pick - 1] = pool_ix;
 }
 
 static int draft_round(const DraftState *dr)
 {
+  int n = draft_teams();
   if (dr->pick > sim_cfg.total_picks)
     return sim_cfg.rounds;
-  return (dr->pick - 1) / SIM_TEAMS + 1;
+  return (dr->pick - 1) / n + 1;
 }
 
 static int draft_pick_in_round(const DraftState *dr)
 {
+  int n = draft_teams();
   if (dr->pick > sim_cfg.total_picks)
-    return SIM_TEAMS;
-  return (dr->pick - 1) % SIM_TEAMS + 1;
+    return n;
+  return (dr->pick - 1) % n + 1;
 }
 
 static const char *draft_on_clock(const DraftState *dr)
@@ -843,16 +970,7 @@ static int draft_pick_player(const DraftState *dr, int pick_ix)
     return -1;
   if (pick_ix >= draft_picks_done(dr))
     return -1;
-
-  const char *team = dr->pick_teams[pick_ix];
-  int team_ix = team_name_to_ix(team);
-  if (team_ix < 0)
-    return -1;
-
-  int round_ix = pick_ix / SIM_TEAMS;
-  if (round_ix >= dr->roster_count[team_ix])
-    return -1;
-  return dr->roster[team_ix][round_ix];
+  return dr->pick_player[pick_ix];
 }
 
 static void mvprintw_utf8_col(int y, int x, int max_cols, const char *s)
@@ -954,7 +1072,7 @@ static void ui_big_board(const DraftState *dr, const SimPool *sp,
     else
     {
       mvprintw(2, col_orig, "%4s", "Orig");
-      mvprintw(2, col_net, "%6s", "Net");
+      mvprintw(2, col_net, "%6s", sim_cfg.rank_by_9cat ? "9Cat" : "Net");
     }
     mvprintw(2, col_name, "Player");
 
@@ -973,7 +1091,7 @@ static void ui_big_board(const DraftState *dr, const SimPool *sp,
 
       const SimPlayer *p = &sp->pool[pi];
       const char *tm = dr->pick_teams[pick_ix];
-      int rnd = pick_ix / SIM_TEAMS + 1;
+      int rnd = pick_ix / draft_teams() + 1;
       int y = top + i;
 
       bool yours = strcmp(tm, user_team) == 0;
@@ -1092,6 +1210,101 @@ static void ui_draw_block_logo(int y, int cols)
   }
 }
 
+static int ui_select_team_count(int min_teams, int max_teams, int default_teams)
+{
+  int count = default_teams;
+
+  if (count < min_teams)
+    count = min_teams;
+  if (count > max_teams)
+    count = max_teams;
+
+  ui_init();
+
+  for (;;)
+  {
+    int rows, cols;
+    getmaxyx(stdscr, rows, cols);
+
+    ui_paint_black_screen();
+
+    int logo_y = 1;
+    if (rows >= SIM_LOGO_LINES + 10)
+      logo_y = 2;
+    ui_draw_block_logo(logo_y, cols);
+
+    const char *subtitle = "How many teams in your league?";
+    int sub_x = (cols - (int)strlen(subtitle)) / 2;
+    if (sub_x < 0)
+      sub_x = 0;
+    if (has_colors())
+      attron(COLOR_PAIR(4));
+    mvprintw(logo_y + SIM_LOGO_LINES + 1, sub_x, "%s", subtitle);
+    attroff(COLOR_PAIR(4));
+
+    char count_buf[16];
+    snprintf(count_buf, sizeof(count_buf), "%d", count);
+    int cx = (cols - (int)strlen(count_buf)) / 2;
+    if (cx < 0)
+      cx = 0;
+    if (has_colors())
+      attron(COLOR_PAIR(1) | A_BOLD);
+    mvprintw(logo_y + SIM_LOGO_LINES + 4, cx, "%s", count_buf);
+    attroff(COLOR_PAIR(1) | A_BOLD);
+
+    const char *hint = "Up/Down adjust  Enter=start  q=cancel";
+    int hint_x = (cols - (int)strlen(hint)) / 2;
+    if (hint_x < 0)
+      hint_x = 0;
+    if (has_colors())
+      attron(COLOR_PAIR(4));
+    mvprintw(rows - 1, hint_x, "%s", hint);
+    attroff(COLOR_PAIR(4));
+
+    refresh();
+    int ch = getch();
+
+    if (ch == 'q' || ch == 27)
+    {
+      endwin();
+      return 0;
+    }
+    if (ch == '\n' || ch == KEY_ENTER)
+    {
+      endwin();
+      return count;
+    }
+    if (ch == KEY_UP || ch == KEY_RIGHT || ch == '+' || ch == 'k' || ch == 'l')
+    {
+      if (count < max_teams)
+        count++;
+    }
+    else if (ch == KEY_DOWN || ch == KEY_LEFT || ch == '-' || ch == 'j' ||
+             ch == 'h')
+    {
+      if (count > min_teams)
+        count--;
+    }
+  }
+}
+
+static const char *ui_team_label(int ix)
+{
+  if (sim_cfg.snake_draft)
+    return draft_slot_name(ix);
+  return SIM_TEAM_LIST[ix];
+}
+
+static int ui_clamp_team_cursor(int cursor)
+{
+  int max_ix = draft_teams() - 1;
+  if (cursor < 0)
+    return 0;
+  if (cursor > max_ix)
+    return max_ix;
+  return cursor;
+}
+
 static int ui_select_team(char *out_team, int out_len)
 {
   ui_init();
@@ -1112,7 +1325,8 @@ static int ui_select_team(char *out_team, int out_len)
     ui_draw_block_logo(logo_y, cols);
 
     int subtitle_y = logo_y + SIM_LOGO_LINES + 1;
-    const char *subtitle = "Select your team";
+    const char *subtitle =
+        sim_cfg.snake_draft ? "Select your draft slot" : "Select your team";
     int sub_x = (cols - (int)strlen(subtitle)) / 2;
     if (sub_x < 0)
       sub_x = 0;
@@ -1158,7 +1372,7 @@ static int ui_select_team(char *out_team, int out_len)
       for (int c = 0; c < SIM_TEAM_GRID_COLS; c++)
       {
         int ix = team_grid_index(r, c);
-        if (ix >= SIM_TEAMS)
+        if (ix >= draft_teams())
           continue;
         int y = grid_y + r;
         int x = grid_x + c * cell_w;
@@ -1171,7 +1385,7 @@ static int ui_select_team(char *out_team, int out_len)
         }
         else if (has_colors())
           attron(COLOR_PAIR(4));
-        mvprintw(y, x, "%-*s", cell_w - 1, SIM_TEAM_LIST[ix]);
+        mvprintw(y, x, "%-*s", cell_w - 1, ui_team_label(ix));
         if (ix == cursor)
         {
           if (has_colors())
@@ -1187,6 +1401,8 @@ static int ui_select_team(char *out_team, int out_len)
     refresh();
     ch = getch();
 
+    cursor = ui_clamp_team_cursor(cursor);
+
     if (ch == 'q' || ch == 27)
     {
       endwin();
@@ -1195,26 +1411,26 @@ static int ui_select_team(char *out_team, int out_len)
     if (ch == KEY_UP || ch == 'k')
     {
       if (cur_row > 0)
-        cursor = team_grid_index(cur_row - 1, cur_col);
+        cursor = ui_clamp_team_cursor(team_grid_index(cur_row - 1, cur_col));
     }
     else if (ch == KEY_DOWN || ch == 'j')
     {
       if (cur_row < SIM_TEAM_GRID_ROWS - 1)
-        cursor = team_grid_index(cur_row + 1, cur_col);
+        cursor = ui_clamp_team_cursor(team_grid_index(cur_row + 1, cur_col));
     }
     else if (ch == KEY_LEFT || ch == 'h')
     {
       if (cur_col > 0)
-        cursor = team_grid_index(cur_row, cur_col - 1);
+        cursor = ui_clamp_team_cursor(team_grid_index(cur_row, cur_col - 1));
     }
     else if (ch == KEY_RIGHT || ch == 'l')
     {
       if (cur_col < SIM_TEAM_GRID_COLS - 1)
-        cursor = team_grid_index(cur_row, cur_col + 1);
+        cursor = ui_clamp_team_cursor(team_grid_index(cur_row, cur_col + 1));
     }
     else if (ch == '\n' || ch == KEY_ENTER)
     {
-      strncpy(out_team, SIM_TEAM_LIST[cursor], (size_t)out_len - 1);
+      strncpy(out_team, ui_team_label(cursor), (size_t)out_len - 1);
       out_team[out_len - 1] = '\0';
       endwin();
       return 1;
@@ -1358,7 +1574,7 @@ static void ui_draw_face(int y, int x, const char *player_id)
 
 #endif /* SIM_SHOW_FACE */
 
-static void ui_player_panel(int y, int x, int w, const SimPlayer *p, int user_team_ix)
+static void ui_player_panel(int y, int x, int w, const SimPlayer *p)
 {
   if (w < SIM_MIN_COLS || p == NULL)
     return;
@@ -1385,6 +1601,12 @@ static void ui_player_panel(int y, int x, int w, const SimPlayer *p, int user_te
   attroff(A_BOLD);
   row++;
 
+  if (sim_cfg.list_by_draft_pk && p->draft_pk > 0)
+  {
+    mvprintw(row, stat_x, "Pick #%d overall", p->draft_pk);
+    row++;
+  }
+
   char htbuf[16] = "";
   if (p->height > 0)
     snprintf(htbuf, sizeof(htbuf), "  %d'%d\"",
@@ -1396,26 +1618,22 @@ static void ui_player_panel(int y, int x, int w, const SimPlayer *p, int user_te
   if (htbuf[0])
     printw("%s", htbuf);
   if (!sim_cfg.list_by_draft_pk)
-    printw("  %.0f MP", p->mp);
+  {
+    if (sim_cfg.rank_by_9cat)
+      printw("  %.0f G  %.1f MPG", p->games, p->mp);
+    else
+      printw("  %.0f MP", p->mp);
+  }
   row++;
 
-  if (sim_cfg.roster_features != NULL && user_team_ix >= 0)
+  if (!sim_cfg.list_by_draft_pk)
   {
-    double fit = player_team_fit(p, user_team_ix);
-    mvprintw(row, stat_x, "Team fit %+5.1f   Fit #%d", fit, p->rank);
-    if (p->draft_pk > 0)
-      printw("   Drafted #%d", p->draft_pk);
-    row++;
-    mvprintw(row, stat_x, "Proj vs %s last season %s rotation",
-             user_team_ix >= 0 ? SIM_TEAM_LIST[user_team_ix] : "",
-             p->pos[0] ? p->pos : "—");
-    row++;
-  }
-  else
-  {
-    mvprintw(row, stat_x,
-             "Net %+5.1f   Off %+5.1f   Def %+5.1f   (#%d)",
-             p->score, p->off, -p->def_adj, p->rank);
+    if (sim_cfg.rank_by_9cat)
+      mvprintw(row, stat_x, "9Cat %+5.2f   (#%d)", p->score, p->rank);
+    else
+      mvprintw(row, stat_x,
+               "Net %+5.1f   Off %+5.1f   Def %+5.1f   (#%d)",
+               p->score, p->off, -p->def_adj, p->rank);
     row++;
   }
 
@@ -1427,15 +1645,28 @@ static void ui_player_panel(int y, int x, int w, const SimPlayer *p, int user_te
 
   double pts = 2.0 * p->s2p + 3.0 * p->s3p + p->sft;
   double reb = p->sorb + p->sdrb;
+  double fga = p->s2pa + p->s3pa;
+  double fg_pct = fga > 0.0 ? (p->s2p + p->s3p) / fga : 0.0;
+  double ft_pct = p->sfta > 0.0 ? p->sft / p->sfta : 0.0;
 
   mvprintw(row, stat_x,
-           "PTS %4.1f  AST %4.1f  REB %4.1f  FT %4.1f",
-           pts, p->sast, reb, p->sft);
+           "PTS %4.1f  AST %4.1f  REB %4.1f  FT %4.1f  %s",
+           pts, p->sast, reb, p->sft,
+           sim_cfg.rank_by_9cat ? "(pg)" : "(p36)");
   row++;
 
+  if (sim_cfg.rank_by_9cat)
+  {
+    mvprintw(row, stat_x,
+             "3PM %4.1f  FG%% %5.1f  FT%% %5.1f  (pg)",
+             p->s3p, fg_pct * 100.0, ft_pct * 100.0);
+    row++;
+  }
+
   mvprintw(row, stat_x,
-           "TOV %4.1f  PF %4.1f  STL %4.1f  BLK %4.1f  (p36)",
-           p->stov, p->spf, p->sstl, p->sblk);
+           "TOV %4.1f  PF %4.1f  STL %4.1f  BLK %4.1f  %s",
+           p->stov, p->spf, p->sstl, p->sblk,
+           sim_cfg.rank_by_9cat ? "(pg)" : "(p36)");
 }
 
 static void ui_run_draft(const char *user_team, SimPool *sp)
@@ -1453,7 +1684,7 @@ static void ui_run_draft(const char *user_team, SimPool *sp)
 
   while (!draft_is_complete(&dr))
   {
-    rebuild_available(sp, list_sort, user_ix);
+    rebuild_available(sp, list_sort);
 
     int rows, cols;
     getmaxyx(stdscr, rows, cols);
@@ -1515,9 +1746,14 @@ static void ui_run_draft(const char *user_team, SimPool *sp)
     attron(COLOR_PAIR(2));
     mvprintw(0, 0, "%s", sim_cfg.title);
     attroff(COLOR_PAIR(2));
-    printw("  Round %d/%d  Pick %d/%d  ",
-           draft_round(&dr), sim_cfg.rounds,
-           draft_pick_in_round(&dr), SIM_TEAMS);
+    if (sim_cfg.list_by_draft_pk)
+      printw("  Pick %d/%d  ",
+             dr.pick <= sim_cfg.total_picks ? dr.pick : sim_cfg.total_picks,
+             sim_cfg.total_picks);
+    else
+      printw("  Round %d/%d  Pick %d/%d  ",
+             draft_round(&dr), sim_cfg.rounds,
+             draft_pick_in_round(&dr), draft_teams());
     printw("On clock: ");
     if (user_turn)
       attron(COLOR_PAIR(3));
@@ -1533,8 +1769,9 @@ static void ui_run_draft(const char *user_team, SimPool *sp)
 
     int n_picks = user_ix >= 0 ? dr.roster_count[user_ix] : 0;
 
-    mvprintw(2, 0, "Teams");
-    mvprintw(2, picks_x, "Your picks (%d/%d)", n_picks, sim_cfg.rounds);
+    mvprintw(2, 0, sim_cfg.snake_draft ? "Slots" : "Teams");
+    mvprintw(2, picks_x, "Your picks (%d/%d)", n_picks,
+             user_ix >= 0 ? team_max_picks(user_ix) : sim_cfg.rounds);
     if (sim_cfg.list_by_draft_pk)
       mvprintw(2, list_x, "Available [draft order]");
     else
@@ -1556,9 +1793,9 @@ static void ui_run_draft(const char *user_team, SimPool *sp)
       for (int c = 0; c < SIM_TEAM_GRID_COLS; c++)
       {
         int i = team_grid_index(r, c);
-        if (i >= SIM_TEAMS)
+        if (i >= draft_teams())
           continue;
-        const char *tm = SIM_TEAM_LIST[i];
+        const char *tm = ui_team_label(i);
         int x = c * cell_w;
         if (strcmp(tm, user_team) == 0)
           attron(COLOR_PAIR(3));
@@ -1598,7 +1835,7 @@ static void ui_run_draft(const char *user_team, SimPool *sp)
     }
 
     if (sim_cfg.list_by_draft_pk)
-      mvprintw(body_top, list_x, "%4s  %6s  %3s  Player", "Fit#", "Team+", "Pk");
+      mvprintw(body_top, list_x, "%4s  %3s  Player", "Pk", "Pos");
     else
       mvprintw(body_top, list_x, "%4s  %6s  %3s  Player",
                "#", sort_label(list_sort), "Tm");
@@ -1617,20 +1854,21 @@ static void ui_run_draft(const char *user_team, SimPool *sp)
       if (y > body_bottom)
         break;
 
-      double val = sim_cfg.roster_features != NULL && user_ix >= 0
-                       ? player_team_fit(p, user_ix)
-                       : player_sort_value(p, list_sort);
       if (ix == player_cursor)
         attron(COLOR_PAIR(1));
       if (sim_cfg.list_by_draft_pk)
-        mvprintw(y, list_x, "%4d  %+6.2f  %3d  ", p->rank, val,
-                 p->draft_pk > 0 ? p->draft_pk : 0);
+        mvprintw(y, list_x, "%4d  %3s  ",
+                 p->draft_pk > 0 ? p->draft_pk : 0,
+                 p->pos[0] ? p->pos : "—");
       else
+      {
+        double val = player_sort_value(p, list_sort);
         mvprintw(y, list_x, "%4d  %+6.2f  %3s  ", p->rank, val, p->team);
+      }
       if (ix == player_cursor)
         attroff(COLOR_PAIR(1));
 
-      int name_x = list_x + 18;
+      int name_x = list_x + (sim_cfg.list_by_draft_pk ? 12 : 18);
       int name_cols = cols - name_x;
       if (name_cols < 1)
         name_cols = 1;
@@ -1644,7 +1882,7 @@ static void ui_run_draft(const char *user_team, SimPool *sp)
     if (sp->available_count > 0)
     {
       int hi = sp->order[player_cursor];
-      ui_player_panel(panel_top, 0, cols, &sp->pool[hi], user_ix);
+      ui_player_panel(panel_top, 0, cols, &sp->pool[hi]);
     }
     else
     {
@@ -1656,13 +1894,15 @@ static void ui_run_draft(const char *user_team, SimPool *sp)
     {
       if (sim_cfg.list_by_draft_pk)
         mvprintw(footer_row, 0, "Up/Down  Enter=draft  b=board  q=quit");
+      else if (sim_cfg.rank_by_9cat)
+        mvprintw(footer_row, 0, "Up/Down  Enter=draft  b=board  q=quit");
       else
         mvprintw(footer_row, 0,
                  "Up/Down  Enter=draft  1=net 2=off 3=def  b=board  q=quit");
     }
     else
     {
-      if (sim_cfg.list_by_draft_pk)
+      if (sim_cfg.list_by_draft_pk || sim_cfg.rank_by_9cat)
         mvprintw(footer_row, 0, "CPU drafting...  b=board  q=quit");
       else
         mvprintw(footer_row, 0,
@@ -1683,21 +1923,21 @@ static void ui_run_draft(const char *user_team, SimPool *sp)
       }
       if (ch == 'q' || ch == 27)
         break;
-      if (!sim_cfg.list_by_draft_pk && ch == '1')
+      if (!sim_cfg.list_by_draft_pk && !sim_cfg.rank_by_9cat && ch == '1')
       {
         list_sort = SIM_SORT_NET;
         player_cursor = 0;
         player_scroll = 0;
         continue;
       }
-      if (!sim_cfg.list_by_draft_pk && ch == '2')
+      if (!sim_cfg.list_by_draft_pk && !sim_cfg.rank_by_9cat && ch == '2')
       {
         list_sort = SIM_SORT_OFF;
         player_cursor = 0;
         player_scroll = 0;
         continue;
       }
-      if (!sim_cfg.list_by_draft_pk && ch == '3')
+      if (!sim_cfg.list_by_draft_pk && !sim_cfg.rank_by_9cat && ch == '3')
       {
         list_sort = SIM_SORT_DEF;
         player_cursor = 0;
@@ -1733,21 +1973,21 @@ static void ui_run_draft(const char *user_team, SimPool *sp)
     if (ch == 'q' || ch == 27)
       break;
 
-    if (!sim_cfg.list_by_draft_pk && ch == '1')
+    if (!sim_cfg.list_by_draft_pk && !sim_cfg.rank_by_9cat && ch == '1')
     {
       list_sort = SIM_SORT_NET;
       player_cursor = 0;
       player_scroll = 0;
       continue;
     }
-    if (!sim_cfg.list_by_draft_pk && ch == '2')
+    if (!sim_cfg.list_by_draft_pk && !sim_cfg.rank_by_9cat && ch == '2')
     {
       list_sort = SIM_SORT_OFF;
       player_cursor = 0;
       player_scroll = 0;
       continue;
     }
-    if (!sim_cfg.list_by_draft_pk && ch == '3')
+    if (!sim_cfg.list_by_draft_pk && !sim_cfg.rank_by_9cat && ch == '3')
     {
       list_sort = SIM_SORT_DEF;
       player_cursor = 0;
@@ -1811,11 +2051,12 @@ static void ui_run_draft(const char *user_team, SimPool *sp)
       if (pi < 0)
         continue;
       SimPlayer *p = &sp->pool[pi];
-      mvprintw(3 + i, 2, "%2d.  %+6.2f  %3s  %s", i + 1,
-               sim_cfg.roster_features != NULL && user_ix >= 0
-                   ? player_team_fit(p, user_ix)
-                   : p->score,
-               p->pos, p->name);
+      if (sim_cfg.list_by_draft_pk)
+        mvprintw(3 + i, 2, "%2d.  #%2d  %3s  %s", i + 1,
+                 p->draft_pk > 0 ? p->draft_pk : 0, p->pos, p->name);
+      else
+        mvprintw(3 + i, 2, "%2d.  %+6.2f  %3s  %s", i + 1, p->score, p->pos,
+                 p->name);
     }
   }
   mvprintw(3 + n_picks + 1, 0, "b=big board  any other key=exit");
@@ -1843,21 +2084,47 @@ void run_draft_sim(void)
       "model/player_features_2026.csv",
       NULL,
       false,
+      false,
+      false,
+  };
+  run_draft_sim_config(&cfg);
+}
+
+void run_fantasy_draft_sim(void)
+{
+  int n = ui_select_team_count(2, 30, 12);
+  if (n <= 0)
+  {
+    printf("Draft cancelled.\n");
+    return;
+  }
+  sim_init_draft_slots(n);
+
+  SimDraftConfig cfg = {
+      12,
+      n * 12,
+      "YAHOO 9-CAT DRAFT",
+      "model/player_fantasy_2025.csv",
       NULL,
+      false,
+      true,
+      true,
   };
   run_draft_sim_config(&cfg);
 }
 
 void run_rookie_draft_sim(void)
 {
+  /* Pick order and per-team pick counts come from order_csv (trades included). */
   static const SimDraftConfig cfg = {
-      2,
+      2, /* round labels only; caps come from CSV */
       SIM_TEAMS * 2,
       "ROOKIE DRAFT 2025",
       "model/player_features_rookie2025.csv",
       "drafts/nba2025.csv",
       true,
-      "model/player_features_2025.csv",
+      false,
+      false,
   };
   run_draft_sim_config(&cfg);
 }
@@ -1873,24 +2140,21 @@ static void run_draft_sim_config(const SimDraftConfig *cfg)
 
   sim_cfg = *cfg;
 
+  if (!cfg->snake_draft)
+    sim_draft_teams = SIM_TEAMS;
+
   memset(&csv, 0, sizeof(csv));
   memset(&off_model, 0, sizeof(off_model));
   memset(&def_model, 0, sizeof(def_model));
   memset(&pool, 0, sizeof(pool));
 
-  if (!load_player_models(&off_model, &def_model, &def_trust,
+  if (!cfg->rank_by_9cat &&
+      !load_player_models(&off_model, &def_model, &def_trust,
                           "model/player_model_params.csv"))
   {
     printf("Could not load model/player_model_params.csv\n");
     printf("Run: python3 model/export_player_model.py\n");
     return;
-  }
-
-  if (cfg->roster_features != NULL &&
-      !load_team_rotation_baselines(cfg->roster_features, &off_model, &def_model,
-                                    def_trust))
-  {
-    printf("Warning: could not load team baselines from %s\n", cfg->roster_features);
   }
 
   initDraftCSV(&csv, (char *)cfg->features_path);
@@ -1899,6 +2163,8 @@ static void run_draft_sim_config(const SimDraftConfig *cfg)
     printf("Could not load %s\n", cfg->features_path);
     if (strstr(cfg->features_path, "rookie") != NULL)
       printf("Run: python3 model/build_rookie_features.py 2025\n");
+    else if (cfg->rank_by_9cat)
+      printf("Run: python3 model/scrape_per_game.py 2025 && python3 model/build_fantasy_pool.py 2025\n");
     else
       printf("Run: python3 model/build_player_features.py 2026\n");
     freeDraftCSV(&csv);

@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 
 struct draftCSV
 {
@@ -13,6 +14,31 @@ struct draftCSV
   char **cols;
   char ***rows;
 };
+
+static void strip_field(char *s)
+{
+  if (s == NULL)
+    return;
+  char *p = s + strlen(s);
+  while (p > s && (p[-1] == '\n' || p[-1] == '\r' || isspace((unsigned char)p[-1])))
+    *--p = '\0';
+}
+
+static char *dup_field(const char *tok)
+{
+  char buf[512];
+  size_t n;
+
+  if (tok == NULL)
+    return NULL;
+  strncpy(buf, tok, sizeof(buf) - 1);
+  buf[sizeof(buf) - 1] = '\0';
+  strip_field(buf);
+  n = strlen(buf);
+  if (n == 0)
+    return strdup("");
+  return strdup(buf);
+}
 
 void allocDraftCSV(struct draftCSV *d, int columns, int rows)
 {
@@ -40,7 +66,7 @@ void initDraftCSV(struct draftCSV *d, char *filename)
   }
   int lineNumber = 0;
   int cols = 0;
-  char buffer[250];
+  char buffer[512];
   while (fgets(buffer, sizeof(buffer), file))
   {
     if (lineNumber == 0)
@@ -60,7 +86,7 @@ void initDraftCSV(struct draftCSV *d, char *filename)
 
   rewind(file);
 
-  char buffer2[250];
+  char buffer2[512];
   int lineNumber2 = 0;
   while (fgets(buffer2, sizeof(buffer2), file))
   {
@@ -70,7 +96,7 @@ void initDraftCSV(struct draftCSV *d, char *filename)
       char *tok = strtok(buffer2, ",");
       while (tok != NULL)
       {
-        d->cols[col2] = strdup(tok);
+        d->cols[col2] = dup_field(tok);
         tok = strtok(NULL, ",");
         col2++;
       }
@@ -78,9 +104,9 @@ void initDraftCSV(struct draftCSV *d, char *filename)
     else
     {
       char *tok = strtok(buffer2, ",");
-      while (tok != NULL)
+      while (tok != NULL && col2 < d->num_columns)
       {
-        d->rows[lineNumber2 - 1][col2] = strdup(tok);
+        d->rows[lineNumber2 - 1][col2] = dup_field(tok);
         tok = strtok(NULL, ",");
         col2++;
       }

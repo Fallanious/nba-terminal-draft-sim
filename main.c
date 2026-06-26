@@ -108,7 +108,7 @@ int main()
   }
 
   printf("Welcome to Draft sim\n");
-  printf("Commands: sim (2026 redraft), rookie (2025 class), 2025 (legacy), quit\n");
+  printf("Commands: sim (2026 redraft), fantasy (Yahoo 9-cat), rookie (2025 class), 2025 (legacy), quit\n");
   do
   {
     printf("Enter command: ");
@@ -130,6 +130,11 @@ int main()
     if (strcmp(command, "sim") == 0)
     {
       run_draft_sim();
+    }
+
+    if (strcmp(command, "fantasy") == 0)
+    {
+      run_fantasy_draft_sim();
     }
 
     if (strcmp(command, "rookie") == 0)
