@@ -29,6 +29,7 @@
 #endif
 #define SIM_MIN_COLS 78
 #define SIM_LOGO_LINES 5
+#define FANTASY_CAT_PANEL_H 7
 
 static const char *const SIM_BLOCK_LOGO[SIM_LOGO_LINES] = {
     "#####  #####   ###   ##### #####     #####  ###   #   #",
@@ -199,6 +200,8 @@ static int team_name_to_ix(const char *abbrev);
 
 static double score_row(struct draftCSV *d, int row, SimModel *m);
 
+static const char *sort_label(SimSortMode mode);
+
 static void load_side_terms(SimModel *m, const char *feat, double mean, double std,
                             double weight)
 {
@@ -286,9 +289,52 @@ static int cmp_player_score(const void *a, const void *b)
 #define FANTASY_NCAT 9
 #define FANTASY_FGA_REF 10.0
 #define FANTASY_FTA_REF 4.0
-#define FANTASY_MP_WEIGHT 0.35
-#define FANTASY_G_WEIGHT 0.35
-#define FANTASY_TOV_WEIGHT 0.20 /* 0 = punt TOV on the big board */
+
+/* Realism value V_real weights (tunable). Heavier counting cats first. */
+#define FANTASY_W_A 1.00       /* PTS REB AST */
+#define FANTASY_W_B 0.50       /* STL BLK 3PM */
+#define FANTASY_W_C 0.20       /* FG% FT% TOV (TOV subtracts) */
+#define FANTASY_STARDOM 0.08   /* scorers get over-drafted */
+#define FANTASY_MIN_TRUST 0.15 /* minutes/role trust */
+#define FANTASY_SCAR_K 0.40    /* position scarcity bump */
+
+/* Expected Category Wins + punt detection (tunable). */
+#define FANTASY_TENSION 0.80
+#define FANTASY_PUNT_ENTER (-0.80)
+#define FANTASY_PUNT_EXIT (-0.30)
+#define FANTASY_PUNT_MIN_ROUND 3
+#define FANTASY_MAX_PUNTS 3
+#define FANTASY_R_FIT 5.0
+#define FANTASY_FIT_SCALE 3.0
+#define FANTASY_REACH_SIGMA 0.40
+#define FANTASY_PI 3.14159265358979323846
+
+static const char *const FANTASY_CAT_ABBR[FANTASY_NCAT] = {
+    "PTS", "REB", "AST", "STL", "BLK", "3PM", "FG%", "FT%", "TOV"};
+
+typedef struct
+{
+  double cat_mean[FANTASY_NCAT];
+  double cat_std[FANTASY_NCAT];
+  int pool_count;
+} FantasyCtx;
+
+static FantasyCtx fantasy_ctx;
+static double fantasy_user_avg[FANTASY_NCAT];
+static double fantasy_field_avg[FANTASY_NCAT];
+static double fantasy_user_delta[FANTASY_NCAT];
+static int fantasy_field_teams;
+static int fantasy_cats_ahead;
+
+/* V_real spread (for scaling CPU reach noise + fit term). */
+static double fantasy_vreal_std = 1.0;
+/* Per-team punt flags; persists within a draft. */
+static bool fantasy_punt[SIM_TEAMS][FANTASY_NCAT];
+static int fantasy_user_team_ix = -1;
+/* Complement display lens + suggestions. */
+static int fantasy_lens = 0; /* 0=Flip 1=Value 2=Stack */
+static int fantasy_sugg[3];
+static int fantasy_sugg_n = 0;
 
 static void player_9cat_values(const SimPlayer *p, double out[FANTASY_NCAT])
 {
@@ -313,21 +359,6 @@ static double fantasy_pct_weight(double attempts, double ref)
   if (w < 0.0)
     return 0.0;
   return w;
-}
-
-static double fantasy_opportunity(const SimPlayer *p)
-{
-  double mp = p->mp > 0.0 ? p->mp / 36.0 : 0.0;
-  double g = p->games > 0.0 ? p->games / 70.0 : 0.0;
-
-  if (mp > 1.0)
-    mp = 1.0;
-  if (g > 1.0)
-    g = 1.0;
-  double opp = sqrt(mp * g);
-  if (opp < 0.2)
-    opp = 0.2;
-  return opp;
 }
 
 static void fantasy_col_z(const double vals[SIM_MAX_PLAYERS][FANTASY_NCAT], int n,
@@ -367,6 +398,17 @@ static void fantasy_series_z(const double *series, int n, double *mean, double *
     *std = 1.0;
 }
 
+static int cmp_double_desc(const void *a, const void *b)
+{
+  double da = *(const double *)a;
+  double db = *(const double *)b;
+  if (da > db)
+    return -1;
+  if (da < db)
+    return 1;
+  return 0;
+}
+
 static void apply_9cat_ranking(SimPool *sp)
 {
   int n = sp->pool_count;
@@ -375,51 +417,854 @@ static void apply_9cat_ranking(SimPool *sp)
 
   double vals[SIM_MAX_PLAYERS][FANTASY_NCAT];
   double mp_vals[SIM_MAX_PLAYERS];
-  double g_vals[SIM_MAX_PLAYERS];
+  double base[SIM_MAX_PLAYERS];
+  double sorted[SIM_MAX_PLAYERS];
   double mean[FANTASY_NCAT];
   double std[FANTASY_NCAT];
-  double mp_mean, mp_std, g_mean, g_std;
+  double mp_mean, mp_std;
 
   for (int i = 0; i < n; i++)
   {
     player_9cat_values(&sp->pool[i], vals[i]);
     mp_vals[i] = sp->pool[i].mp;
-    g_vals[i] = sp->pool[i].games;
   }
 
   for (int c = 0; c < FANTASY_NCAT; c++)
     fantasy_col_z(vals, n, c, &mean[c], &std[c]);
   fantasy_series_z(mp_vals, n, &mp_mean, &mp_std);
-  fantasy_series_z(g_vals, n, &g_mean, &g_std);
 
+  fantasy_ctx.pool_count = n;
+  for (int c = 0; c < FANTASY_NCAT; c++)
+  {
+    fantasy_ctx.cat_mean[c] = mean[c];
+    fantasy_ctx.cat_std[c] = std[c];
+  }
+
+  /* Realism value V_real: tiered category weights + stardom + minutes trust. */
   for (int i = 0; i < n; i++)
   {
     const SimPlayer *p = &sp->pool[i];
-    double opp = fantasy_opportunity(p);
+    double z[FANTASY_NCAT];
     double fga = p->s2pa + p->s3pa;
-    double total = 0.0;
+    double v;
 
-    for (int c = 0; c < 6; c++)
-      total += ((vals[i][c] - mean[c]) / std[c]) * opp;
+    for (int c = 0; c < FANTASY_NCAT; c++)
+      z[c] = (vals[i][c] - mean[c]) / std[c];
 
-    total += ((vals[i][6] - mean[6]) / std[6]) *
-             fantasy_pct_weight(fga, FANTASY_FGA_REF);
-    total += ((vals[i][7] - mean[7]) / std[7]) *
-             fantasy_pct_weight(p->sfta, FANTASY_FTA_REF);
+    v = FANTASY_W_A * (z[0] + z[1] + z[2]);
+    v += FANTASY_W_B * (z[3] + z[4] + z[5]);
+    v += FANTASY_W_C * (z[6] * fantasy_pct_weight(fga, FANTASY_FGA_REF) +
+                        z[7] * fantasy_pct_weight(p->sfta, FANTASY_FTA_REF) -
+                        z[8]);
+    if (z[0] > 1.0)
+      v += FANTASY_STARDOM * (z[0] - 1.0);
+    v += FANTASY_MIN_TRUST * ((mp_vals[i] - mp_mean) / mp_std);
 
-    total -= FANTASY_TOV_WEIGHT * ((vals[i][8] - mean[8]) / std[8]) * opp;
+    base[i] = v;
+  }
 
-    total += FANTASY_MP_WEIGHT * ((mp_vals[i] - mp_mean) / mp_std);
-    total += FANTASY_G_WEIGHT * ((g_vals[i] - g_mean) / g_std);
+  /* Position scarcity: thinner positions among the early-round tier get a bump. */
+  for (int i = 0; i < n; i++)
+    sorted[i] = base[i];
+  qsort(sorted, (size_t)n, sizeof(double), cmp_double_desc);
+  {
+    int cut_ix = 5 * draft_teams() - 1;
+    if (cut_ix >= n)
+      cut_ix = n - 1;
+    if (cut_ix < 0)
+      cut_ix = 0;
+    double cutoff = sorted[cut_ix];
+    int supply_max = 1;
 
-    sp->pool[i].score = total;
-    sp->pool[i].off = 0.0;
-    sp->pool[i].def_adj = 0.0;
+    for (int i = 0; i < n; i++)
+    {
+      const char *pos = sp->pool[i].pos;
+      int supply = 0;
+      for (int j = 0; j < n; j++)
+      {
+        if (base[j] < cutoff)
+          continue;
+        if (pos[0] == '\0' || strcmp(sp->pool[j].pos, pos) == 0)
+          supply++;
+      }
+      if (supply > supply_max)
+        supply_max = supply;
+      sp->pool[i].score = base[i]; /* temp; scarcity added below */
+      sp->pool[i].off = (double)supply;
+      sp->pool[i].def_adj = 0.0;
+    }
+
+    for (int i = 0; i < n; i++)
+    {
+      double supply = sp->pool[i].off;
+      sp->pool[i].score =
+          base[i] + FANTASY_SCAR_K * (1.0 - supply / (double)supply_max);
+      sp->pool[i].off = 0.0;
+    }
+  }
+
+  /* Spread of V_real for CPU noise / fit scaling. */
+  {
+    double s_mean = 0.0;
+    double s_std = 0.0;
+    for (int i = 0; i < n; i++)
+      s_mean += sp->pool[i].score;
+    s_mean /= n;
+    for (int i = 0; i < n; i++)
+    {
+      double d = sp->pool[i].score - s_mean;
+      s_std += d * d;
+    }
+    s_std = sqrt(s_std / n);
+    fantasy_vreal_std = s_std < 1e-9 ? 1.0 : s_std;
   }
 
   qsort(sp->pool, (size_t)n, sizeof(SimPlayer), cmp_player_score);
   for (int i = 0; i < n; i++)
     sp->pool[i].rank = i + 1;
+}
+
+static int fantasy_roster_indices(const DraftState *dr, int team_ix, int out[SIM_MAX_ROUNDS])
+{
+  int n = 0;
+
+  if (team_ix < 0)
+    return 0;
+  for (int i = 0; i < dr->roster_count[team_ix]; i++)
+  {
+    int pi = dr->roster[team_ix][i];
+    if (pi >= 0)
+      out[n++] = pi;
+  }
+  return n;
+}
+
+static void fantasy_aggregate_players(SimPool *sp, const int *indices, int n,
+                                      double raw[FANTASY_NCAT])
+{
+  double fgm = 0.0;
+  double fga = 0.0;
+  double ftm = 0.0;
+  double fta = 0.0;
+
+  for (int c = 0; c < FANTASY_NCAT; c++)
+    raw[c] = 0.0;
+
+  for (int i = 0; i < n; i++)
+  {
+    int pi = indices[i];
+    double vals[FANTASY_NCAT];
+
+    if (pi < 0 || pi >= sp->pool_count)
+      continue;
+    player_9cat_values(&sp->pool[pi], vals);
+    for (int c = 0; c < 6; c++)
+      raw[c] += vals[c];
+    raw[8] += vals[8];
+    fgm += sp->pool[pi].s2p + sp->pool[pi].s3p;
+    fga += sp->pool[pi].s2pa + sp->pool[pi].s3pa;
+    ftm += sp->pool[pi].sft;
+    fta += sp->pool[pi].sfta;
+  }
+
+  raw[6] = fga > 0.0 ? fgm / fga : 0.0;
+  raw[7] = fta > 0.0 ? ftm / fta : 0.0;
+}
+
+static void fantasy_team_roster_avg(SimPool *sp, const DraftState *dr, int team_ix,
+                                    double avg[FANTASY_NCAT])
+{
+  int indices[SIM_MAX_ROUNDS];
+  int n = fantasy_roster_indices(dr, team_ix, indices);
+  double raw[FANTASY_NCAT];
+  int c;
+
+  for (c = 0; c < FANTASY_NCAT; c++)
+    avg[c] = 0.0;
+  if (n <= 0)
+    return;
+
+  fantasy_aggregate_players(sp, indices, n, raw);
+  for (c = 0; c < 6; c++)
+    avg[c] = raw[c] / (double)n;
+  avg[6] = raw[6];
+  avg[7] = raw[7];
+  avg[8] = raw[8] / (double)n;
+}
+
+static bool fantasy_cat_lower_better(int cat)
+{
+  return cat == 8;
+}
+
+static double fantasy_favorable_delta(int cat, double user_v, double field_v)
+{
+  if (fantasy_cat_lower_better(cat))
+    return field_v - user_v;
+  return user_v - field_v;
+}
+
+static void fantasy_field_averages(const double team_avg[SIM_TEAMS][FANTASY_NCAT],
+                                   const int roster_counts[SIM_TEAMS], int nteams,
+                                   int user_ix, double field_avg[FANTASY_NCAT],
+                                   int *field_count)
+{
+  int c;
+  int t;
+  int nfield = 0;
+
+  for (c = 0; c < FANTASY_NCAT; c++)
+    field_avg[c] = 0.0;
+
+  for (t = 0; t < nteams; t++)
+  {
+    if (t == user_ix || roster_counts[t] <= 0)
+      continue;
+    nfield++;
+    for (c = 0; c < FANTASY_NCAT; c++)
+      field_avg[c] += team_avg[t][c];
+  }
+
+  if (nfield <= 0)
+  {
+    if (field_count != NULL)
+      *field_count = 0;
+    return;
+  }
+
+  for (c = 0; c < FANTASY_NCAT; c++)
+    field_avg[c] /= (double)nfield;
+  if (field_count != NULL)
+    *field_count = nfield;
+}
+
+static double fantasy_margin_z(int cat, double user_v, double field_v)
+{
+  return fantasy_favorable_delta(cat, user_v, field_v) / fantasy_ctx.cat_std[cat];
+}
+
+static double fantasy_pwin(double m)
+{
+  return 1.0 / (1.0 + exp(-m / FANTASY_TENSION));
+}
+
+static void fantasy_avg_with(SimPool *sp, const int *idx, int n, int extra,
+                             double avg[FANTASY_NCAT])
+{
+  int tmp[SIM_MAX_ROUNDS + 1];
+  int m = 0;
+  double raw[FANTASY_NCAT];
+
+  for (int i = 0; i < n && m < SIM_MAX_ROUNDS + 1; i++)
+    tmp[m++] = idx[i];
+  if (extra >= 0 && m < SIM_MAX_ROUNDS + 1)
+    tmp[m++] = extra;
+
+  for (int c = 0; c < FANTASY_NCAT; c++)
+    avg[c] = 0.0;
+  if (m <= 0)
+    return;
+
+  fantasy_aggregate_players(sp, tmp, m, raw);
+  for (int c = 0; c < 6; c++)
+    avg[c] = raw[c] / (double)m;
+  avg[6] = raw[6];
+  avg[7] = raw[7];
+  avg[8] = raw[8] / (double)m;
+}
+
+static double fantasy_ecw(const double avg[FANTASY_NCAT],
+                          const double field[FANTASY_NCAT], const bool punt[FANTASY_NCAT])
+{
+  double s = 0.0;
+  for (int c = 0; c < FANTASY_NCAT; c++)
+  {
+    if (punt != NULL && punt[c])
+      continue;
+    s += fantasy_pwin(fantasy_margin_z(c, avg[c], field[c]));
+  }
+  return s;
+}
+
+static double fantasy_decw(SimPool *sp, const int *idx, int n,
+                           const double field[FANTASY_NCAT],
+                           const bool punt[FANTASY_NCAT], int pi)
+{
+  double a0[FANTASY_NCAT];
+  double a1[FANTASY_NCAT];
+
+  fantasy_avg_with(sp, idx, n, -1, a0);
+  fantasy_avg_with(sp, idx, n, pi, a1);
+  return fantasy_ecw(a1, field, punt) - fantasy_ecw(a0, field, punt);
+}
+
+static double fantasy_player_z(SimPool *sp, int pi, int cat)
+{
+  double v[FANTASY_NCAT];
+  double z;
+
+  player_9cat_values(&sp->pool[pi], v);
+  z = (v[cat] - fantasy_ctx.cat_mean[cat]) / fantasy_ctx.cat_std[cat];
+  if (cat == 8)
+    z = -z;
+  return z;
+}
+
+static int fantasy_flip_count(SimPool *sp, const int *idx, int n,
+                              const double field[FANTASY_NCAT],
+                              const bool punt[FANTASY_NCAT], int pi)
+{
+  double a0[FANTASY_NCAT];
+  double a1[FANTASY_NCAT];
+  int f = 0;
+
+  fantasy_avg_with(sp, idx, n, -1, a0);
+  fantasy_avg_with(sp, idx, n, pi, a1);
+  for (int c = 0; c < FANTASY_NCAT; c++)
+  {
+    if (punt != NULL && punt[c])
+      continue;
+    if (fantasy_margin_z(c, a0[c], field[c]) <= 0.0 &&
+        fantasy_margin_z(c, a1[c], field[c]) > 0.0)
+      f++;
+  }
+  return f;
+}
+
+static double fantasy_stack_score(SimPool *sp, const int *idx, int n,
+                                  const double field[FANTASY_NCAT],
+                                  const bool punt[FANTASY_NCAT], int pi)
+{
+  double a0[FANTASY_NCAT];
+  double s = 0.0;
+
+  fantasy_avg_with(sp, idx, n, -1, a0);
+  for (int c = 0; c < FANTASY_NCAT; c++)
+  {
+    if (punt != NULL && punt[c])
+      continue;
+    if (fantasy_margin_z(c, a0[c], field[c]) > 0.0)
+      s += fantasy_player_z(sp, pi, c);
+  }
+  return s;
+}
+
+static void fantasy_update_punts(int team, const double m[FANTASY_NCAT], int round)
+{
+  int cnt = 0;
+
+  if (team < 0 || round < FANTASY_PUNT_MIN_ROUND)
+    return;
+
+  for (int c = 0; c < FANTASY_NCAT; c++)
+  {
+    if (fantasy_punt[team][c])
+    {
+      if (m[c] > FANTASY_PUNT_EXIT)
+        fantasy_punt[team][c] = false;
+    }
+    else if (m[c] < FANTASY_PUNT_ENTER)
+      fantasy_punt[team][c] = true;
+  }
+
+  for (int c = 0; c < FANTASY_NCAT; c++)
+    if (fantasy_punt[team][c])
+      cnt++;
+
+  while (cnt > FANTASY_MAX_PUNTS)
+  {
+    int best_c = -1;
+    double best_m = -1e18;
+    for (int c = 0; c < FANTASY_NCAT; c++)
+    {
+      if (fantasy_punt[team][c] && m[c] > best_m)
+      {
+        best_m = m[c];
+        best_c = c;
+      }
+    }
+    if (best_c < 0)
+      break;
+    fantasy_punt[team][best_c] = false;
+    cnt--;
+  }
+}
+
+static void fantasy_punt_init(int user_ix)
+{
+  static const int seeds[6] = {8, 6, 7, 2, -1, -1};
+
+  for (int t = 0; t < SIM_TEAMS; t++)
+    for (int c = 0; c < FANTASY_NCAT; c++)
+      fantasy_punt[t][c] = false;
+
+  for (int t = 0; t < SIM_TEAMS; t++)
+  {
+    int s;
+    if (t == user_ix)
+      continue;
+    s = seeds[rand() % 6];
+    if (s >= 0)
+      fantasy_punt[t][s] = true;
+  }
+}
+
+static double fantasy_gauss(void)
+{
+  double u1 = (rand() + 1.0) / ((double)RAND_MAX + 2.0);
+  double u2 = (rand() + 1.0) / ((double)RAND_MAX + 2.0);
+  return sqrt(-2.0 * log(u1)) * cos(2.0 * FANTASY_PI * u2);
+}
+
+static void fantasy_compute_suggestions(SimPool *sp, const DraftState *dr, int user_ix)
+{
+  int idx[SIM_MAX_ROUNDS];
+  int n = fantasy_roster_indices(dr, user_ix, idx);
+  const bool *punt = user_ix >= 0 ? fantasy_punt[user_ix] : NULL;
+  double best_val[3] = {-1e18, -1e18, -1e18};
+  int best_pi[3] = {-1, -1, -1};
+
+  fantasy_sugg_n = 0;
+  fantasy_sugg[0] = fantasy_sugg[1] = fantasy_sugg[2] = -1;
+
+  if (user_ix < 0 || n <= 0 || fantasy_field_teams <= 0)
+    return;
+
+  for (int pi = 0; pi < sp->pool_count; pi++)
+  {
+    double metric;
+
+    if (sp->drafted[pi])
+      continue;
+
+    if (fantasy_lens == 2)
+      metric = fantasy_stack_score(sp, idx, n, fantasy_field_avg, punt, pi);
+    else if (fantasy_lens == 1)
+      metric = fantasy_decw(sp, idx, n, fantasy_field_avg, punt, pi);
+    else
+      metric = 1000.0 * fantasy_flip_count(sp, idx, n, fantasy_field_avg, punt, pi) +
+               fantasy_decw(sp, idx, n, fantasy_field_avg, punt, pi);
+
+    for (int s = 0; s < 3; s++)
+    {
+      if (metric > best_val[s])
+      {
+        for (int k = 2; k > s; k--)
+        {
+          best_val[k] = best_val[k - 1];
+          best_pi[k] = best_pi[k - 1];
+        }
+        best_val[s] = metric;
+        best_pi[s] = pi;
+        break;
+      }
+    }
+  }
+
+  for (int s = 0; s < 3; s++)
+  {
+    if (best_pi[s] >= 0)
+      fantasy_sugg[fantasy_sugg_n++] = best_pi[s];
+  }
+}
+
+static void fantasy_refresh_categories(SimPool *sp, const DraftState *dr, int user_ix)
+{
+  double team_avg[SIM_TEAMS][FANTASY_NCAT];
+  int roster_counts[SIM_TEAMS];
+  int nteams = draft_teams();
+  int t;
+  int c;
+
+  for (t = 0; t < nteams; t++)
+  {
+    roster_counts[t] = dr->roster_count[t];
+    fantasy_team_roster_avg(sp, dr, t, team_avg[t]);
+  }
+
+  fantasy_field_averages(team_avg, roster_counts, nteams, user_ix,
+                         fantasy_field_avg, &fantasy_field_teams);
+  fantasy_cats_ahead = 0;
+
+  if (user_ix < 0 || roster_counts[user_ix] <= 0)
+  {
+    for (c = 0; c < FANTASY_NCAT; c++)
+    {
+      fantasy_user_avg[c] = 0.0;
+      fantasy_user_delta[c] = 0.0;
+    }
+    return;
+  }
+
+  fantasy_user_team_ix = user_ix;
+
+  for (c = 0; c < FANTASY_NCAT; c++)
+  {
+    fantasy_user_avg[c] = team_avg[user_ix][c];
+    if (fantasy_field_teams <= 0)
+      fantasy_user_delta[c] = 0.0;
+    else
+      fantasy_user_delta[c] =
+          fantasy_favorable_delta(c, fantasy_user_avg[c], fantasy_field_avg[c]);
+    if (fantasy_user_delta[c] > 1e-9)
+      fantasy_cats_ahead++;
+  }
+
+  if (fantasy_field_teams > 0)
+  {
+    double m[FANTASY_NCAT];
+    for (c = 0; c < FANTASY_NCAT; c++)
+      m[c] = fantasy_margin_z(c, fantasy_user_avg[c], fantasy_field_avg[c]);
+    fantasy_update_punts(user_ix, m, roster_counts[user_ix]);
+  }
+
+  fantasy_compute_suggestions(sp, dr, user_ix);
+}
+
+static void ui_draw_box(int y, int x, int w, int h);
+
+static const char *ui_team_label(int ix);
+static void ui_big_board(const DraftState *dr, const SimPool *sp,
+                         const char *user_team);
+
+static bool fantasy_user_is_punt(int cat)
+{
+  return fantasy_user_team_ix >= 0 && fantasy_punt[fantasy_user_team_ix][cat];
+}
+
+static void ui_fantasy_cat_cell(int y, int x, int cat, bool has_field)
+{
+  char val[16];
+  char delta[16];
+  double d = fantasy_user_delta[cat];
+  bool punt = fantasy_user_is_punt(cat);
+
+  if (!has_field)
+  {
+    mvprintw(y, x, "%-3s  --", FANTASY_CAT_ABBR[cat]);
+    return;
+  }
+
+  if (cat == 6 || cat == 7)
+  {
+    snprintf(val, sizeof(val), "%4.1f%%", fantasy_user_avg[cat] * 100.0);
+    snprintf(delta, sizeof(delta), "%+4.1f", d * 100.0);
+  }
+  else
+  {
+    snprintf(val, sizeof(val), "%4.1f", fantasy_user_avg[cat]);
+    snprintf(delta, sizeof(delta), "%+4.1f", d);
+  }
+
+  if (punt)
+  {
+    attron(A_DIM);
+    mvprintw(y, x, "%3s %s PUNT", FANTASY_CAT_ABBR[cat], val);
+    attroff(A_DIM);
+    return;
+  }
+
+  if (d > ((cat == 6 || cat == 7) ? 0.0005 : 0.05))
+    attron(COLOR_PAIR(3));
+  else if (d < ((cat == 6 || cat == 7) ? -0.0005 : -0.05))
+    attron(A_DIM);
+  mvprintw(y, x, "%3s %s %s", FANTASY_CAT_ABBR[cat], val, delta);
+  if (d > ((cat == 6 || cat == 7) ? 0.0005 : 0.05))
+    attroff(COLOR_PAIR(3));
+  else if (d < ((cat == 6 || cat == 7) ? -0.0005 : -0.05))
+    attroff(A_DIM);
+}
+
+static const char *fantasy_lens_name(void)
+{
+  switch (fantasy_lens)
+  {
+  case 1:
+    return "Best value (dECW)";
+  case 2:
+    return "Stack strengths";
+  default:
+    return "Flip close cats";
+  }
+}
+
+static void ui_fantasy_category_panel(int top, int w, int n_picks, SimPool *sp)
+{
+  int row;
+  int cat_w;
+
+  if (fantasy_ctx.pool_count <= 0 || w < 20)
+    return;
+
+  ui_draw_box(top, 0, w, FANTASY_CAT_PANEL_H);
+  attron(COLOR_PAIR(2) | A_BOLD);
+  mvprintw(top, 2, " CATEGORY TRACKER ");
+  attroff(COLOR_PAIR(2) | A_BOLD);
+
+  row = top + 1;
+  if (n_picks <= 0)
+  {
+    attron(COLOR_PAIR(4));
+    mvprintw(row, 2, "Roster averages vs other teams appear after your first pick.");
+    attroff(COLOR_PAIR(4));
+    return;
+  }
+
+  if (fantasy_field_teams <= 0)
+    mvprintw(row, 2, "Your roster avg (%d drafted) - waiting on other teams", n_picks);
+  else
+    mvprintw(row, 2, "Your avg vs mean of %d other team(s) (%d drafted)",
+             fantasy_field_teams, n_picks);
+  row++;
+
+  cat_w = (w - 4) / 5;
+  if (cat_w < 14)
+    cat_w = 14;
+  for (int c = 0; c < 5; c++)
+    ui_fantasy_cat_cell(row, 2 + c * cat_w, c, fantasy_field_teams > 0);
+  row++;
+  for (int c = 5; c < FANTASY_NCAT; c++)
+    ui_fantasy_cat_cell(row, 2 + (c - 5) * cat_w, c, fantasy_field_teams > 0);
+  row++;
+
+  attron(COLOR_PAIR(4));
+  if (fantasy_field_teams > 0)
+    mvprintw(row, 2, "Ahead in %d/%d categories  |  value  delta vs draft avg",
+             fantasy_cats_ahead, FANTASY_NCAT);
+  else
+    mvprintw(row, 2, "value = per-player roster avg  |  delta vs other teams");
+  attroff(COLOR_PAIR(4));
+  row++;
+
+  attron(A_BOLD);
+  mvprintw(row, 2, "Targets [%s]:", fantasy_lens_name());
+  attroff(A_BOLD);
+  if (fantasy_field_teams <= 0 || fantasy_sugg_n == 0)
+    printw(" (draft more / waiting on field)");
+  else
+  {
+    attron(COLOR_PAIR(3));
+    for (int s = 0; s < fantasy_sugg_n; s++)
+    {
+      int pi = fantasy_sugg[s];
+      if (pi < 0)
+        break;
+      printw("  %s", sp->pool[pi].name);
+    }
+    attroff(COLOR_PAIR(3));
+  }
+}
+
+static int fantasy_team_cat_rank(const double team_avg[SIM_TEAMS][FANTASY_NCAT],
+                                 const int roster_counts[SIM_TEAMS], int nteams,
+                                 int team_ix, int cat)
+{
+  double v = team_avg[team_ix][cat];
+  int rank = 1;
+  int t;
+
+  if (roster_counts[team_ix] <= 0)
+    return 0;
+
+  for (t = 0; t < nteams; t++)
+  {
+    if (t == team_ix || roster_counts[t] <= 0)
+      continue;
+    if (fantasy_cat_lower_better(cat))
+    {
+      if (team_avg[t][cat] < v - 1e-9)
+        rank++;
+    }
+    else if (team_avg[t][cat] > v + 1e-9)
+      rank++;
+  }
+  return rank;
+}
+
+static void ui_fantasy_avg_rank_cell(int y, int x, int cat, double avg, int rank,
+                                     bool highlight_rank)
+{
+  char buf[16];
+
+  if (rank <= 0)
+  {
+    mvprintw(y, x, "  -- ");
+    return;
+  }
+
+  if (cat == 6 || cat == 7)
+    snprintf(buf, sizeof(buf), "%3.0f#%-2d", avg * 100.0, rank);
+  else
+    snprintf(buf, sizeof(buf), "%4.1f#%-2d", avg, rank);
+
+  if (highlight_rank && rank == 1)
+    attron(COLOR_PAIR(3));
+  mvprintw(y, x, "%-7s", buf);
+  if (highlight_rank && rank == 1)
+    attroff(COLOR_PAIR(3));
+}
+
+static void ui_fantasy_league_summary(const DraftState *dr, SimPool *sp,
+                                      const char *user_team, int user_ix)
+{
+  double team_avg[SIM_TEAMS][FANTASY_NCAT];
+  int team_rank[SIM_TEAMS][FANTASY_NCAT];
+  int team_wins[SIM_TEAMS];
+  int roster_counts[SIM_TEAMS];
+  int order[SIM_TEAMS];
+  int nteams = draft_teams();
+  int n_active = 0;
+  int scroll = 0;
+  int ch;
+
+  for (int t = 0; t < nteams; t++)
+  {
+    roster_counts[t] = dr->roster_count[t];
+    fantasy_team_roster_avg(sp, dr, t, team_avg[t]);
+    team_wins[t] = 0;
+    for (int c = 0; c < FANTASY_NCAT; c++)
+    {
+      team_rank[t][c] = fantasy_team_cat_rank(team_avg, roster_counts, nteams, t, c);
+      if (team_rank[t][c] == 1)
+        team_wins[t]++;
+    }
+    if (roster_counts[t] > 0)
+      order[n_active++] = t;
+  }
+
+  for (int i = 0; i < n_active; i++)
+  {
+    int best = i;
+    for (int j = i + 1; j < n_active; j++)
+    {
+      if (team_wins[order[j]] > team_wins[order[best]])
+        best = j;
+      else if (team_wins[order[j]] == team_wins[order[best]] &&
+               order[j] < order[best])
+        best = j;
+    }
+    if (best != i)
+    {
+      int tmp = order[i];
+      order[i] = order[best];
+      order[best] = tmp;
+    }
+  }
+
+  for (;;)
+  {
+    int rows, cols;
+    int top = 3;
+    int bottom;
+    int list_h;
+    int col_tm = 0;
+    int col_w = 4;
+    int col_n = 5;
+    int col_cat = 9;
+    int cat_step = 7;
+
+    getmaxyx(stdscr, rows, cols);
+    if (rows < 8)
+      rows = 8;
+    if (cols < 72)
+      cols = 72;
+
+    bottom = rows - 2;
+    list_h = bottom - top + 1;
+    if (list_h < 1)
+      list_h = 1;
+
+    if (scroll > n_active - list_h)
+      scroll = n_active - list_h;
+    if (scroll < 0)
+      scroll = 0;
+
+    clear();
+    attron(COLOR_PAIR(2) | A_BOLD);
+    mvprintw(0, 0, "DRAFT STANDINGS");
+    attroff(COLOR_PAIR(2) | A_BOLD);
+    printw("  per-player roster avg, rank within draft");
+    mvprintw(1, 0, "Up/Down scroll  b=big board  q=exit");
+
+    mvprintw(2, col_tm, "Tm");
+    mvprintw(2, col_w, "W");
+    mvprintw(2, col_n, "n");
+    for (int c = 0; c < FANTASY_NCAT; c++)
+      mvprintw(2, col_cat + c * cat_step, "%3s", FANTASY_CAT_ABBR[c]);
+
+    if (n_active == 0)
+      mvprintw(top, 0, "(no teams drafted)");
+
+    for (int i = 0; i < list_h; i++)
+    {
+      int oix = scroll + i;
+      int y = top + i;
+      int t;
+
+      if (oix >= n_active)
+        break;
+      t = order[oix];
+      if (t == user_ix)
+        attron(COLOR_PAIR(3));
+
+      mvprintw(y, col_tm, "%-4s", ui_team_label(t));
+      mvprintw(y, col_w, "%1d", team_wins[t]);
+      mvprintw(y, col_n, "%2d", roster_counts[t]);
+      for (int c = 0; c < FANTASY_NCAT; c++)
+        ui_fantasy_avg_rank_cell(y, col_cat + c * cat_step, c, team_avg[t][c],
+                                 team_rank[t][c], true);
+      if (t == user_ix)
+      {
+        attroff(COLOR_PAIR(3));
+        if (cols > 68)
+          mvprintw(y, cols - 6, "(you)");
+      }
+    }
+
+    if (user_ix >= 0 && roster_counts[user_ix] > 0)
+    {
+      attron(COLOR_PAIR(4));
+      mvprintw(rows - 1, 0,
+               "%s: %d category wins  |  avg#rank  (green = 1st in draft)",
+               user_team, team_wins[user_ix]);
+      attroff(COLOR_PAIR(4));
+    }
+    else
+      mvprintw(rows - 1, 0, "avg#rank per category  (green = 1st in draft)");
+
+    refresh();
+
+    ch = getch();
+    if (ch == 'q' || ch == 'Q' || ch == 27 || ch == '\n' || ch == KEY_ENTER)
+      break;
+    if (ch == 'b' || ch == 'B')
+    {
+      ui_big_board(dr, sp, user_team);
+      continue;
+    }
+    if (ch == KEY_UP || ch == 'k')
+    {
+      if (scroll > 0)
+        scroll--;
+    }
+    else if (ch == KEY_DOWN || ch == 'j')
+    {
+      if (scroll < n_active - list_h)
+        scroll++;
+    }
+    else if (ch == KEY_PPAGE)
+    {
+      scroll -= list_h;
+      if (scroll < 0)
+        scroll = 0;
+    }
+    else if (ch == KEY_NPAGE)
+    {
+      scroll += list_h;
+      if (scroll > n_active - list_h)
+        scroll = n_active - list_h;
+    }
+  }
 }
 
 static int cmp_player_draft_pk(const void *a, const void *b)
@@ -887,6 +1732,71 @@ static int cpu_pick(SimPool *sp, const DraftState *dr, int team_ix)
       if (p->pos[0] == '\0' || roster_pos_count(dr, sp, team_ix, p->pos) < 2)
         return pi;
     }
+    return sp->order[0];
+  }
+
+  if (sim_cfg.rank_by_9cat)
+  {
+    static double team_avg[SIM_TEAMS][FANTASY_NCAT];
+    int rc[SIM_TEAMS];
+    double field[FANTASY_NCAT];
+    double m[FANTASY_NCAT];
+    int idx[SIM_MAX_ROUNDS];
+    int nteams = draft_teams();
+    int fcount = 0;
+    int n;
+    int round;
+    double beta;
+    double best = -1e18;
+    int best_pi = -1;
+
+    for (int t = 0; t < nteams; t++)
+    {
+      rc[t] = dr->roster_count[t];
+      fantasy_team_roster_avg(sp, dr, t, team_avg[t]);
+    }
+    fantasy_field_averages(team_avg, rc, nteams, team_ix, field, &fcount);
+
+    n = fantasy_roster_indices(dr, team_ix, idx);
+    round = rc[team_ix];
+
+    if (fcount > 0)
+    {
+      for (int c = 0; c < FANTASY_NCAT; c++)
+        m[c] = fantasy_margin_z(c, team_avg[team_ix][c], field[c]);
+      fantasy_update_punts(team_ix, m, round);
+    }
+
+    beta = (double)round / FANTASY_R_FIT;
+    if (beta > 1.0)
+      beta = 1.0;
+
+    for (int i = 0; i < sp->available_count; i++)
+    {
+      int pi = sp->order[i];
+      SimPlayer *p = &sp->pool[pi];
+      double dec = 0.0;
+      double noise;
+      double sc;
+
+      if (!(p->pos[0] == '\0' || roster_pos_count(dr, sp, team_ix, p->pos) < 2))
+        continue;
+
+      if (fcount > 0)
+        dec = fantasy_decw(sp, idx, n, field, fantasy_punt[team_ix], pi);
+      noise = fantasy_gauss() * FANTASY_REACH_SIGMA * fantasy_vreal_std;
+      sc = (1.0 - beta) * p->score +
+           beta * FANTASY_FIT_SCALE * dec * fantasy_vreal_std + noise;
+
+      if (sc > best)
+      {
+        best = sc;
+        best_pi = pi;
+      }
+    }
+
+    if (best_pi >= 0)
+      return best_pi;
     return sp->order[0];
   }
 
@@ -1680,7 +2590,16 @@ static void ui_run_draft(const char *user_team, SimPool *sp)
   int player_scroll = 0;
   SimSortMode list_sort = SIM_SORT_NET;
   int user_ix = team_name_to_ix(user_team);
+
+  if (sim_cfg.rank_by_9cat)
+  {
+    srand((unsigned)time(NULL));
+    fantasy_lens = 0;
+    fantasy_punt_init(user_ix);
+  }
   int ch;
+  int header_row = sim_cfg.rank_by_9cat ? (2 + FANTASY_CAT_PANEL_H) : 2;
+  int body_top_base = header_row + 1;
 
   while (!draft_is_complete(&dr))
   {
@@ -1688,14 +2607,14 @@ static void ui_run_draft(const char *user_team, SimPool *sp)
 
     int rows, cols;
     getmaxyx(stdscr, rows, cols);
-    if (rows < 3 + SIM_PANEL_H + 2)
-      rows = 3 + SIM_PANEL_H + 2;
+    if (rows < body_top_base + SIM_PANEL_H + 2)
+      rows = body_top_base + SIM_PANEL_H + 2;
     if (cols < SIM_MIN_COLS)
       cols = SIM_MIN_COLS;
 
     int footer_row = rows - 1;
     int panel_top = footer_row - SIM_PANEL_H;
-    int body_top = 3;
+    int body_top = body_top_base;
     int body_bottom = panel_top - 2;
     if (body_bottom < body_top)
       body_bottom = body_top;
@@ -1767,15 +2686,22 @@ static void ui_run_draft(const char *user_team, SimPool *sp)
     if (dr.last_msg[0] != '\0')
       mvprintw(1, 0, "%s", dr.last_msg);
 
+    if (sim_cfg.rank_by_9cat)
+    {
+      int n_picks_early = user_ix >= 0 ? dr.roster_count[user_ix] : 0;
+      fantasy_refresh_categories(sp, &dr, user_ix);
+      ui_fantasy_category_panel(2, cols, n_picks_early, sp);
+    }
+
     int n_picks = user_ix >= 0 ? dr.roster_count[user_ix] : 0;
 
-    mvprintw(2, 0, sim_cfg.snake_draft ? "Slots" : "Teams");
-    mvprintw(2, picks_x, "Your picks (%d/%d)", n_picks,
+    mvprintw(header_row, 0, sim_cfg.snake_draft ? "Slots" : "Teams");
+    mvprintw(header_row, picks_x, "Your picks (%d/%d)", n_picks,
              user_ix >= 0 ? team_max_picks(user_ix) : sim_cfg.rounds);
     if (sim_cfg.list_by_draft_pk)
-      mvprintw(2, list_x, "Available [draft order]");
+      mvprintw(header_row, list_x, "Available [draft order]");
     else
-      mvprintw(2, list_x, "Available [%s]", sort_label(list_sort));
+      mvprintw(header_row, list_x, "Available [%s]", sort_label(list_sort));
 
     mvprintw(body_top, team_w, "|");
     mvprintw(body_top, picks_x + picks_w, "|");
@@ -1895,7 +2821,8 @@ static void ui_run_draft(const char *user_team, SimPool *sp)
       if (sim_cfg.list_by_draft_pk)
         mvprintw(footer_row, 0, "Up/Down  Enter=draft  b=board  q=quit");
       else if (sim_cfg.rank_by_9cat)
-        mvprintw(footer_row, 0, "Up/Down  Enter=draft  b=board  q=quit");
+        mvprintw(footer_row, 0,
+                 "Up/Down  Enter=draft  c=views  b=board  q=quit");
       else
         mvprintw(footer_row, 0,
                  "Up/Down  Enter=draft  1=net 2=off 3=def  b=board  q=quit");
@@ -2001,6 +2928,12 @@ static void ui_run_draft(const char *user_team, SimPool *sp)
       continue;
     }
 
+    if (sim_cfg.rank_by_9cat && (ch == 'c' || ch == 'C'))
+    {
+      fantasy_lens = (fantasy_lens + 1) % 3;
+      continue;
+    }
+
     if (ch == KEY_UP || ch == 'k')
     {
       if (player_cursor > 0)
@@ -2036,38 +2969,45 @@ static void ui_run_draft(const char *user_team, SimPool *sp)
     }
   }
 
-  clear();
-  int n_picks = user_ix >= 0 ? dr.roster_count[user_ix] : 0;
-
-  mvprintw(0, 0, "Draft complete!  %s drafted %d players.", user_team, n_picks);
-  mvprintw(2, 0, "Your roster:");
-  if (n_picks == 0)
-    mvprintw(3, 2, "(none)");
+  if (sim_cfg.rank_by_9cat)
+  {
+    ui_fantasy_league_summary(&dr, sp, user_team, user_ix);
+  }
   else
   {
-    for (int i = 0; i < n_picks; i++)
-    {
-      int pi = dr.roster[user_ix][i];
-      if (pi < 0)
-        continue;
-      SimPlayer *p = &sp->pool[pi];
-      if (sim_cfg.list_by_draft_pk)
-        mvprintw(3 + i, 2, "%2d.  #%2d  %3s  %s", i + 1,
-                 p->draft_pk > 0 ? p->draft_pk : 0, p->pos, p->name);
-      else
-        mvprintw(3 + i, 2, "%2d.  %+6.2f  %3s  %s", i + 1, p->score, p->pos,
-                 p->name);
-    }
-  }
-  mvprintw(3 + n_picks + 1, 0, "b=big board  any other key=exit");
-  refresh();
-  for (;;)
-  {
-    int ch = getch();
-    if (ch == 'b' || ch == 'B')
-      ui_big_board(&dr, sp, user_team);
+    clear();
+    int n_picks = user_ix >= 0 ? dr.roster_count[user_ix] : 0;
+
+    mvprintw(0, 0, "Draft complete!  %s drafted %d players.", user_team, n_picks);
+    mvprintw(2, 0, "Your roster:");
+    if (n_picks == 0)
+      mvprintw(3, 2, "(none)");
     else
-      break;
+    {
+      for (int i = 0; i < n_picks; i++)
+      {
+        int pi = dr.roster[user_ix][i];
+        if (pi < 0)
+          continue;
+        SimPlayer *p = &sp->pool[pi];
+        if (sim_cfg.list_by_draft_pk)
+          mvprintw(3 + i, 2, "%2d.  #%2d  %3s  %s", i + 1,
+                   p->draft_pk > 0 ? p->draft_pk : 0, p->pos, p->name);
+        else
+          mvprintw(3 + i, 2, "%2d.  %+6.2f  %3s  %s", i + 1, p->score, p->pos,
+                   p->name);
+      }
+    }
+    mvprintw(3 + n_picks + 1, 0, "b=big board  any other key=exit");
+    refresh();
+    for (;;)
+    {
+      int ch = getch();
+      if (ch == 'b' || ch == 'B')
+        ui_big_board(&dr, sp, user_team);
+      else
+        break;
+    }
   }
 
   endwin();
