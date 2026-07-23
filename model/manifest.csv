@@ -1,0 +1,301 @@
+per36_file,team_code,year,team_name,NRtg,NRtg_adj
+per36s/atl2017.csv,ATL,2017,Atlanta Hawks,-0.99,-1.37
+per36s/atl2018.csv,ATL,2018,Atlanta Hawks,-5.47,-5.31
+per36s/atl2019.csv,ATL,2019,Atlanta Hawks,-5.70,-5.76
+per36s/atl2020.csv,ATL,2020,Atlanta Hawks,-7.61,-7.37
+per36s/atl2021.csv,ATL,2021,Atlanta Hawks,2.38,2.19
+per36s/atl2022.csv,ATL,2022,Atlanta Hawks,1.58,1.58
+per36s/atl2023.csv,ATL,2023,Atlanta Hawks,0.29,0.32
+per36s/atl2024.csv,ATL,2024,Atlanta Hawks,-2.09,-2.29
+per36s/atl2025.csv,ATL,2025,Atlanta Hawks,-1.00,-1.27
+per36s/atl2026.csv,ATL,2026,Atlanta Hawks,2.36,2.33
+per36s/bos2017.csv,BOS,2017,Boston Celtics,2.72,2.33
+per36s/bos2018.csv,BOS,2018,Boston Celtics,3.75,3.39
+per36s/bos2019.csv,BOS,2019,Boston Celtics,4.43,3.88
+per36s/bos2020.csv,BOS,2020,Boston Celtics,6.35,5.86
+per36s/bos2021.csv,BOS,2021,Boston Celtics,1.37,1.22
+per36s/bos2022.csv,BOS,2022,Boston Celtics,7.66,7.39
+per36s/bos2023.csv,BOS,2023,Boston Celtics,6.70,6.56
+per36s/bos2024.csv,BOS,2024,Boston Celtics,11.71,11.11
+per36s/bos2025.csv,BOS,2025,Boston Celtics,9.51,8.67
+per36s/bos2026.csv,BOS,2026,Boston Celtics,8.15,7.80
+per36s/brk2017.csv,BRK,2017,Brooklyn Nets,-6.73,-6.74
+per36s/brk2018.csv,BRK,2018,Brooklyn Nets,-3.80,-3.72
+per36s/brk2019.csv,BRK,2019,Brooklyn Nets,-0.06,-0.41
+per36s/brk2020.csv,BRK,2020,Brooklyn Nets,-0.57,-1.01
+per36s/brk2021.csv,BRK,2021,Brooklyn Nets,4.52,4.24
+per36s/brk2022.csv,BRK,2022,Brooklyn Nets,0.76,0.81
+per36s/brk2023.csv,BRK,2023,Brooklyn Nets,1.00,1.18
+per36s/brk2024.csv,BRK,2024,Brooklyn Nets,-2.99,-3.11
+per36s/brk2025.csv,BRK,2025,Brooklyn Nets,-7.21,-7.04
+per36s/brk2026.csv,BRK,2026,Brooklyn Nets,-10.27,-9.97
+per36s/chi2017.csv,CHI,2017,Chicago Bulls,0.32,-0.08
+per36s/chi2018.csv,CHI,2018,Chicago Bulls,-7.22,-7.01
+per36s/chi2019.csv,CHI,2019,Chicago Bulls,-8.49,-8.41
+per36s/chi2020.csv,CHI,2020,Chicago Bulls,-3.14,-4.07
+per36s/chi2021.csv,CHI,2021,Chicago Bulls,-0.91,-0.97
+per36s/chi2022.csv,CHI,2022,Chicago Bulls,-0.48,-0.45
+per36s/chi2023.csv,CHI,2023,Chicago Bulls,1.36,1.44
+per36s/chi2024.csv,CHI,2024,Chicago Bulls,-1.64,-1.95
+per36s/chi2025.csv,CHI,2025,Chicago Bulls,-1.49,-1.75
+per36s/chi2026.csv,CHI,2026,Chicago Bulls,-5.14,-5.04
+per36s/cho2017.csv,CHO,2017,Charlotte Hornets,0.25,-0.02
+per36s/cho2018.csv,CHO,2018,Charlotte Hornets,0.23,0.04
+per36s/cho2019.csv,CHO,2019,Charlotte Hornets,-1.06,-1.30
+per36s/cho2020.csv,CHO,2020,Charlotte Hornets,-6.89,-7.18
+per36s/cho2021.csv,CHO,2021,Charlotte Hornets,-2.07,-2.08
+per36s/cho2022.csv,CHO,2022,Charlotte Hornets,0.50,0.60
+per36s/cho2023.csv,CHO,2023,Charlotte Hornets,-6.28,-5.92
+per36s/cho2024.csv,CHO,2024,Charlotte Hornets,-10.63,-10.48
+per36s/cho2025.csv,CHO,2025,Charlotte Hornets,-9.28,-9.25
+per36s/cho2026.csv,CHO,2026,Charlotte Hornets,5.03,4.67
+per36s/cle2017.csv,CLE,2017,Cleveland Cavaliers,3.27,2.95
+per36s/cle2018.csv,CLE,2018,Cleveland Cavaliers,1.02,0.67
+per36s/cle2019.csv,CLE,2019,Cleveland Cavaliers,-10.04,-9.82
+per36s/cle2020.csv,CLE,2020,Cleveland Cavaliers,-8.05,-7.94
+per36s/cle2021.csv,CLE,2021,Cleveland Cavaliers,-8.80,-8.55
+per36s/cle2022.csv,CLE,2022,Cleveland Cavaliers,2.13,2.05
+per36s/cle2023.csv,CLE,2023,Cleveland Cavaliers,5.62,5.47
+per36s/cle2024.csv,CLE,2024,Cleveland Cavaliers,2.41,1.97
+per36s/cle2025.csv,CLE,2025,Cleveland Cavaliers,9.54,8.82
+per36s/cle2026.csv,CLE,2026,Cleveland Cavaliers,4.05,3.72
+per36s/dal2017.csv,DAL,2017,Dallas Mavericks,-3.08,-2.65
+per36s/dal2018.csv,DAL,2018,Dallas Mavericks,-3.08,-2.74
+per36s/dal2019.csv,DAL,2019,Dallas Mavericks,-1.22,-0.79
+per36s/dal2020.csv,DAL,2020,Dallas Mavericks,4.97,4.90
+per36s/dal2021.csv,DAL,2021,Dallas Mavericks,2.37,2.38
+per36s/dal2022.csv,DAL,2022,Dallas Mavericks,3.55,3.35
+per36s/dal2023.csv,DAL,2023,Dallas Mavericks,0.06,-0.16
+per36s/dal2024.csv,DAL,2024,Dallas Mavericks,2.09,2.18
+per36s/dal2025.csv,DAL,2025,Dallas Mavericks,-1.15,-0.71
+per36s/dal2026.csv,DAL,2026,Dallas Mavericks,-5.43,-5.25
+per36s/den2017.csv,DEN,2017,Denver Nuggets,0.47,0.67
+per36s/den2018.csv,DEN,2018,Denver Nuggets,1.62,1.71
+per36s/den2019.csv,DEN,2019,Denver Nuggets,4.14,4.39
+per36s/den2020.csv,DEN,2020,Denver Nuggets,2.15,2.40
+per36s/den2021.csv,DEN,2021,Denver Nuggets,5.03,4.92
+per36s/den2022.csv,DEN,2022,Denver Nuggets,2.33,2.17
+per36s/den2023.csv,DEN,2023,Denver Nuggets,3.34,3.04
+per36s/den2024.csv,DEN,2024,Denver Nuggets,5.44,5.40
+per36s/den2025.csv,DEN,2025,Denver Nuggets,3.77,3.85
+per36s/den2026.csv,DEN,2026,Denver Nuggets,5.17,5.00
+per36s/det2017.csv,DET,2017,Detroit Pistons,-1.37,-1.54
+per36s/det2018.csv,DET,2018,Detroit Pistons,-0.19,-0.30
+per36s/det2019.csv,DET,2019,Detroit Pistons,-0.20,-0.53
+per36s/det2020.csv,DET,2020,Detroit Pistons,-3.63,-4.45
+per36s/det2021.csv,DET,2021,Detroit Pistons,-4.63,-4.55
+per36s/det2022.csv,DET,2022,Detroit Pistons,-7.71,-7.34
+per36s/det2023.csv,DET,2023,Detroit Pistons,-8.33,-7.83
+per36s/det2024.csv,DET,2024,Detroit Pistons,-9.09,-9.05
+per36s/det2025.csv,DET,2025,Detroit Pistons,1.93,1.77
+per36s/det2026.csv,DET,2026,Detroit Pistons,8.23,7.60
+per36s/gsw2017.csv,GSW,2017,Golden State Warriors,11.69,11.41
+per36s/gsw2018.csv,GSW,2018,Golden State Warriors,5.88,5.70
+per36s/gsw2019.csv,GSW,2019,Golden State Warriors,6.39,6.37
+per36s/gsw2020.csv,GSW,2020,Golden State Warriors,-8.74,-8.13
+per36s/gsw2021.csv,GSW,2021,Golden State Warriors,1.09,1.14
+per36s/gsw2022.csv,GSW,2022,Golden State Warriors,5.65,5.62
+per36s/gsw2023.csv,GSW,2023,Golden State Warriors,1.75,1.60
+per36s/gsw2024.csv,GSW,2024,Golden State Warriors,2.72,2.87
+per36s/gsw2025.csv,GSW,2025,Golden State Warriors,3.28,3.53
+per36s/gsw2026.csv,GSW,2026,Golden State Warriors,-0.55,-0.33
+per36s/hou2017.csv,HOU,2017,Houston Rockets,5.63,5.72
+per36s/hou2018.csv,HOU,2018,Houston Rockets,8.64,8.37
+per36s/hou2019.csv,HOU,2019,Houston Rockets,4.82,5.03
+per36s/hou2020.csv,HOU,2020,Houston Rockets,2.89,3.08
+per36s/hou2021.csv,HOU,2021,Houston Rockets,-7.84,-7.42
+per36s/hou2022.csv,HOU,2022,Houston Rockets,-8.49,-8.28
+per36s/hou2023.csv,HOU,2023,Houston Rockets,-8.02,-7.78
+per36s/hou2024.csv,HOU,2024,Houston Rockets,1.12,1.23
+per36s/hou2025.csv,HOU,2025,Houston Rockets,4.34,4.79
+per36s/hou2026.csv,HOU,2026,Houston Rockets,5.39,5.03
+per36s/ind2017.csv,IND,2017,Indiana Pacers,-0.16,-0.60
+per36s/ind2018.csv,IND,2018,Indiana Pacers,1.44,1.24
+per36s/ind2019.csv,IND,2019,Indiana Pacers,3.39,2.80
+per36s/ind2020.csv,IND,2020,Indiana Pacers,2.12,1.77
+per36s/ind2021.csv,IND,2021,Indiana Pacers,0.02,-0.08
+per36s/ind2022.csv,IND,2022,Indiana Pacers,-3.51,-3.28
+per36s/ind2023.csv,IND,2023,Indiana Pacers,-3.16,-2.87
+per36s/ind2024.csv,IND,2024,Indiana Pacers,2.99,2.70
+per36s/ind2025.csv,IND,2025,Indiana Pacers,2.30,1.75
+per36s/ind2026.csv,IND,2026,Indiana Pacers,-7.96,-7.60
+per36s/lac2017.csv,LAC,2017,Los Angeles Clippers,4.50,4.64
+per36s/lac2018.csv,LAC,2018,Los Angeles Clippers,-0.05,0.07
+per36s/lac2019.csv,LAC,2019,Los Angeles Clippers,0.81,1.06
+per36s/lac2020.csv,LAC,2020,Los Angeles Clippers,6.41,6.62
+per36s/lac2021.csv,LAC,2021,Los Angeles Clippers,6.26,6.11
+per36s/lac2022.csv,LAC,2022,Los Angeles Clippers,-0.06,0.00
+per36s/lac2023.csv,LAC,2023,Los Angeles Clippers,0.51,0.31
+per36s/lac2024.csv,LAC,2024,Los Angeles Clippers,3.24,3.37
+per36s/lac2025.csv,LAC,2025,Los Angeles Clippers,4.77,4.93
+per36s/lac2026.csv,LAC,2026,Los Angeles Clippers,1.13,0.96
+per36s/lal2017.csv,LAL,2017,Los Angeles Lakers,-7.02,-6.42
+per36s/lal2018.csv,LAL,2018,Los Angeles Lakers,-1.54,-1.43
+per36s/lal2019.csv,LAL,2019,Los Angeles Lakers,-1.66,-1.26
+per36s/lal2020.csv,LAL,2020,Los Angeles Lakers,5.65,6.16
+per36s/lal2021.csv,LAL,2021,Los Angeles Lakers,2.68,2.67
+per36s/lal2022.csv,LAL,2022,Los Angeles Lakers,-3.02,-3.07
+per36s/lal2023.csv,LAL,2023,Los Angeles Lakers,0.55,0.40
+per36s/lal2024.csv,LAL,2024,Los Angeles Lakers,0.47,0.95
+per36s/lal2025.csv,LAL,2025,Los Angeles Lakers,1.22,1.45
+per36s/lal2026.csv,LAL,2026,Los Angeles Lakers,1.74,1.66
+per36s/mem2017.csv,MEM,2017,Memphis Grizzlies,0.70,1.17
+per36s/mem2018.csv,MEM,2018,Memphis Grizzlies,-6.57,-6.15
+per36s/mem2019.csv,MEM,2019,Memphis Grizzlies,-2.70,-2.17
+per36s/mem2020.csv,MEM,2020,Memphis Grizzlies,-0.94,-0.78
+per36s/mem2021.csv,MEM,2021,Memphis Grizzlies,1.00,1.06
+per36s/mem2022.csv,MEM,2022,Memphis Grizzlies,5.56,5.24
+per36s/mem2023.csv,MEM,2023,Memphis Grizzlies,3.93,3.59
+per36s/mem2024.csv,MEM,2024,Memphis Grizzlies,-7.18,-6.74
+per36s/mem2025.csv,MEM,2025,Memphis Grizzlies,4.72,4.65
+per36s/mem2026.csv,MEM,2026,Memphis Grizzlies,-5.90,-5.72
+per36s/mia2017.csv,MIA,2017,Miami Heat,1.09,0.79
+per36s/mia2018.csv,MIA,2018,Miami Heat,0.51,0.18
+per36s/mia2019.csv,MIA,2019,Miami Heat,-0.13,-0.36
+per36s/mia2020.csv,MIA,2020,Miami Heat,2.93,2.58
+per36s/mia2021.csv,MIA,2021,Miami Heat,0.13,0.03
+per36s/mia2022.csv,MIA,2022,Miami Heat,4.62,4.40
+per36s/mia2023.csv,MIA,2023,Miami Heat,-0.41,-0.22
+per36s/mia2024.csv,MIA,2024,Miami Heat,1.64,0.98
+per36s/mia2025.csv,MIA,2025,Miami Heat,0.54,0.09
+per36s/mia2026.csv,MIA,2026,Miami Heat,2.18,2.21
+per36s/mil2017.csv,MIL,2017,Milwaukee Bucks,-0.23,-0.50
+per36s/mil2018.csv,MIL,2018,Milwaukee Bucks,-0.31,-0.46
+per36s/mil2019.csv,MIL,2019,Milwaukee Bucks,8.47,7.66
+per36s/mil2020.csv,MIL,2020,Milwaukee Bucks,9.62,8.96
+per36s/mil2021.csv,MIL,2021,Milwaukee Bucks,5.65,5.33
+per36s/mil2022.csv,MIL,2022,Milwaukee Bucks,3.31,3.18
+per36s/mil2023.csv,MIL,2023,Milwaukee Bucks,3.49,3.48
+per36s/mil2024.csv,MIL,2024,Milwaukee Bucks,2.64,2.46
+per36s/mil2025.csv,MIL,2025,Milwaukee Bucks,2.47,2.12
+per36s/mil2026.csv,MIL,2026,Milwaukee Bucks,-6.49,-6.40
+per36s/min2017.csv,MIN,2017,Minnesota Timberwolves,-1.20,-0.71
+per36s/min2018.csv,MIN,2018,Minnesota Timberwolves,2.38,2.50
+per36s/min2019.csv,MIN,2019,Minnesota Timberwolves,-1.51,-1.01
+per36s/min2020.csv,MIN,2020,Minnesota Timberwolves,-4.12,-3.83
+per36s/min2021.csv,MIN,2021,Minnesota Timberwolves,-5.36,-5.05
+per36s/min2022.csv,MIN,2022,Minnesota Timberwolves,2.54,2.44
+per36s/min2023.csv,MIN,2023,Minnesota Timberwolves,0.02,-0.18
+per36s/min2024.csv,MIN,2024,Minnesota Timberwolves,6.65,6.57
+per36s/min2025.csv,MIN,2025,Minnesota Timberwolves,5.19,5.32
+per36s/min2026.csv,MIN,2026,Minnesota Timberwolves,3.08,2.81
+per36s/nop2017.csv,NOP,2017,New Orleans Pelicans,-2.20,-1.78
+per36s/nop2018.csv,NOP,2018,New Orleans Pelicans,1.24,1.42
+per36s/nop2019.csv,NOP,2019,New Orleans Pelicans,-1.25,-1.01
+per36s/nop2020.csv,NOP,2020,New Orleans Pelicans,-1.20,-0.46
+per36s/nop2021.csv,NOP,2021,New Orleans Pelicans,-0.32,-0.21
+per36s/nop2022.csv,NOP,2022,New Orleans Pelicans,-0.98,-0.84
+per36s/nop2023.csv,NOP,2023,New Orleans Pelicans,1.88,1.61
+per36s/nop2024.csv,NOP,2024,New Orleans Pelicans,4.61,4.65
+per36s/nop2025.csv,NOP,2025,New Orleans Pelicans,-9.62,-8.78
+per36s/nop2026.csv,NOP,2026,New Orleans Pelicans,-4.65,-4.40
+per36s/nyk2017.csv,NYK,2017,New York Knicks,-3.77,-3.98
+per36s/nyk2018.csv,NYK,2018,New York Knicks,-3.65,-3.61
+per36s/nyk2019.csv,NYK,2019,New York Knicks,-9.26,-8.98
+per36s/nyk2020.csv,NYK,2020,New York Knicks,-6.42,-6.70
+per36s/nyk2021.csv,NYK,2021,New York Knicks,2.41,2.21
+per36s/nyk2022.csv,NYK,2022,New York Knicks,-0.08,0.04
+per36s/nyk2023.csv,NYK,2023,New York Knicks,3.03,3.10
+per36s/nyk2024.csv,NYK,2024,New York Knicks,4.89,4.66
+per36s/nyk2025.csv,NYK,2025,New York Knicks,4.09,3.59
+per36s/nyk2026.csv,NYK,2026,New York Knicks,6.47,6.18
+per36s/okc2017.csv,OKC,2017,Oklahoma City Thunder,0.78,1.18
+per36s/okc2018.csv,OKC,2018,Oklahoma City Thunder,3.47,3.47
+per36s/okc2019.csv,OKC,2019,Oklahoma City Thunder,3.31,3.49
+per36s/okc2020.csv,OKC,2020,Oklahoma City Thunder,2.09,2.42
+per36s/okc2021.csv,OKC,2021,Oklahoma City Thunder,-10.48,-9.96
+per36s/okc2022.csv,OKC,2022,Oklahoma City Thunder,-8.18,-7.98
+per36s/okc2023.csv,OKC,2023,Oklahoma City Thunder,1.03,0.89
+per36s/okc2024.csv,OKC,2024,Oklahoma City Thunder,7.31,7.26
+per36s/okc2025.csv,OKC,2025,Oklahoma City Thunder,12.72,12.56
+per36s/okc2026.csv,OKC,2026,Oklahoma City Thunder,11.05,10.94
+per36s/orl2017.csv,ORL,2017,Orlando Magic,-6.88,-6.92
+per36s/orl2018.csv,ORL,2018,Orlando Magic,-5.02,-5.11
+per36s/orl2019.csv,ORL,2019,Orlando Magic,0.65,0.21
+per36s/orl2020.csv,ORL,2020,Orlando Magic,-1.18,-1.09
+per36s/orl2021.csv,ORL,2021,Orlando Magic,-9.48,-9.20
+per36s/orl2022.csv,ORL,2022,Orlando Magic,-8.00,-7.66
+per36s/orl2023.csv,ORL,2023,Orlando Magic,-2.57,-2.39
+per36s/orl2024.csv,ORL,2024,Orlando Magic,2.10,1.55
+per36s/orl2025.csv,ORL,2025,Orlando Magic,-0.08,-0.66
+per36s/orl2026.csv,ORL,2026,Orlando Magic,0.56,0.74
+per36s/phi2017.csv,PHI,2017,Philadelphia 76ers,-5.85,-5.99
+per36s/phi2018.csv,PHI,2018,Philadelphia 76ers,4.51,4.31
+per36s/phi2019.csv,PHI,2019,Philadelphia 76ers,2.64,2.19
+per36s/phi2020.csv,PHI,2020,Philadelphia 76ers,2.32,2.18
+per36s/phi2021.csv,PHI,2021,Philadelphia 76ers,5.62,5.30
+per36s/phi2022.csv,PHI,2022,Philadelphia 76ers,2.59,2.56
+per36s/phi2023.csv,PHI,2023,Philadelphia 76ers,4.35,4.42
+per36s/phi2024.csv,PHI,2024,Philadelphia 76ers,3.02,2.49
+per36s/phi2025.csv,PHI,2025,Philadelphia 76ers,-6.42,-6.46
+per36s/phi2026.csv,PHI,2026,Philadelphia 76ers,-0.17,-0.26
+per36s/pho2017.csv,PHO,2017,Phoenix Suns,-5.47,-4.98
+per36s/pho2018.csv,PHO,2018,Phoenix Suns,-9.26,-8.69
+per36s/pho2019.csv,PHO,2019,Phoenix Suns,-9.26,-8.52
+per36s/pho2020.csv,PHO,2020,Phoenix Suns,0.11,0.47
+per36s/pho2021.csv,PHO,2021,Phoenix Suns,5.87,5.74
+per36s/pho2022.csv,PHO,2022,Phoenix Suns,7.48,6.91
+per36s/pho2023.csv,PHO,2023,Phoenix Suns,2.12,2.11
+per36s/pho2024.csv,PHO,2024,Phoenix Suns,3.09,3.10
+per36s/pho2025.csv,PHO,2025,Phoenix Suns,-3.04,-2.60
+per36s/pho2026.csv,PHO,2026,Phoenix Suns,1.42,1.70
+per36s/por2017.csv,POR,2017,Portland Trail Blazers,-0.53,-0.22
+per36s/por2018.csv,POR,2018,Portland Trail Blazers,2.66,2.66
+per36s/por2019.csv,POR,2019,Portland Trail Blazers,4.38,4.62
+per36s/por2020.csv,POR,2020,Portland Trail Blazers,-1.15,-0.61
+per36s/por2021.csv,POR,2021,Portland Trail Blazers,1.70,1.73
+per36s/por2022.csv,POR,2022,Portland Trail Blazers,-9.13,-8.81
+per36s/por2023.csv,POR,2023,Portland Trail Blazers,-4.11,-4.07
+per36s/por2024.csv,POR,2024,Portland Trail Blazers,-9.26,-8.51
+per36s/por2025.csv,POR,2025,Portland Trail Blazers,-2.80,-2.50
+per36s/por2026.csv,POR,2026,Portland Trail Blazers,-0.17,-0.16
+per36s/sac2017.csv,SAC,2017,Sacramento Kings,-4.21,-3.59
+per36s/sac2018.csv,SAC,2018,Sacramento Kings,-7.43,-7.02
+per36s/sac2019.csv,SAC,2019,Sacramento Kings,-1.02,-0.71
+per36s/sac2020.csv,SAC,2020,Sacramento Kings,-1.94,-1.48
+per36s/sac2021.csv,SAC,2021,Sacramento Kings,-3.60,-3.36
+per36s/sac2022.csv,SAC,2022,Sacramento Kings,-5.59,-5.38
+per36s/sac2023.csv,SAC,2023,Sacramento Kings,2.49,2.14
+per36s/sac2024.csv,SAC,2024,Sacramento Kings,1.67,2.23
+per36s/sac2025.csv,SAC,2025,Sacramento Kings,0.51,0.62
+per36s/sac2026.csv,SAC,2026,Sacramento Kings,-10.07,-9.64
+per36s/sas2017.csv,SAS,2017,San Antonio Spurs,7.56,7.49
+per36s/sas2018.csv,SAS,2018,San Antonio Spurs,3.13,3.12
+per36s/sas2019.csv,SAS,2019,San Antonio Spurs,1.75,1.88
+per36s/sas2020.csv,SAS,2020,San Antonio Spurs,-1.20,-0.73
+per36s/sas2021.csv,SAS,2021,San Antonio Spurs,-1.74,-1.57
+per36s/sas2022.csv,SAS,2022,San Antonio Spurs,0.03,-0.07
+per36s/sas2023.csv,SAS,2023,San Antonio Spurs,-9.85,-9.65
+per36s/sas2024.csv,SAS,2024,San Antonio Spurs,-6.32,-5.64
+per36s/sas2025.csv,SAS,2025,San Antonio Spurs,-2.71,-2.41
+per36s/sas2026.csv,SAS,2026,San Antonio Spurs,8.27,8.24
+per36s/tor2017.csv,TOR,2017,Toronto Raptors,4.51,3.93
+per36s/tor2018.csv,TOR,2018,Toronto Raptors,8.03,7.54
+per36s/tor2019.csv,TOR,2019,Toronto Raptors,5.99,5.38
+per36s/tor2020.csv,TOR,2020,Toronto Raptors,6.18,5.90
+per36s/tor2021.csv,TOR,2021,Toronto Raptors,-0.48,-0.56
+per36s/tor2022.csv,TOR,2022,Toronto Raptors,2.38,2.46
+per36s/tor2023.csv,TOR,2023,Toronto Raptors,1.51,1.63
+per36s/tor2024.csv,TOR,2024,Toronto Raptors,-6.54,-6.54
+per36s/tor2025.csv,TOR,2025,Toronto Raptors,-4.41,-4.51
+per36s/tor2026.csv,TOR,2026,Toronto Raptors,2.58,2.52
+per36s/uta2017.csv,UTA,2017,Utah Jazz,4.27,4.33
+per36s/uta2018.csv,UTA,2018,Utah Jazz,4.51,4.68
+per36s/uta2019.csv,UTA,2019,Utah Jazz,5.24,5.28
+per36s/uta2020.csv,UTA,2020,Utah Jazz,2.66,2.71
+per36s/uta2021.csv,UTA,2021,Utah Jazz,9.48,9.20
+per36s/uta2022.csv,UTA,2022,Utah Jazz,6.16,5.79
+per36s/uta2023.csv,UTA,2023,Utah Jazz,-1.02,-1.11
+per36s/uta2024.csv,UTA,2024,Utah Jazz,-5.01,-4.33
+per36s/uta2025.csv,UTA,2025,Utah Jazz,-9.37,-8.54
+per36s/uta2026.csv,UTA,2026,Utah Jazz,-8.21,-7.84
+per36s/was2017.csv,WAS,2017,Washington Wizards,1.92,1.46
+per36s/was2018.csv,WAS,2018,Washington Wizards,0.55,0.50
+per36s/was2019.csv,WAS,2019,Washington Wizards,-2.84,-3.25
+per36s/was2020.csv,WAS,2020,Washington Wizards,-4.46,-5.05
+per36s/was2021.csv,WAS,2021,Washington Wizards,-1.88,-1.91
+per36s/was2022.csv,WAS,2022,Washington Wizards,-3.61,-3.43
+per36s/was2023.csv,WAS,2023,Washington Wizards,-1.28,-1.12
+per36s/was2024.csv,WAS,2024,Washington Wizards,-9.10,-9.11
+per36s/was2025.csv,WAS,2025,Washington Wizards,-12.33,-12.02
+per36s/was2026.csv,WAS,2026,Washington Wizards,-11.84,-11.49

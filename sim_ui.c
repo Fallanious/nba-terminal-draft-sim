@@ -292,9 +292,9 @@ static int cmp_player_score(const void *a, const void *b)
 
 /* Realism value V_real weights (tunable). Heavier counting cats first. */
 #define FANTASY_W_A 1.00       /* PTS REB AST */
-#define FANTASY_W_B 0.50       /* STL BLK 3PM */
-#define FANTASY_W_C 0.20       /* FG% FT% TOV (TOV subtracts) */
-#define FANTASY_STARDOM 0.08   /* scorers get over-drafted */
+#define FANTASY_W_B 0.70       /* STL BLK 3PM */
+#define FANTASY_W_C 0.10       /* FG% FT% TOV (TOV subtracts) */
+#define FANTASY_STARDOM 0.00   /* scorers get over-drafted */
 #define FANTASY_MIN_TRUST 0.15 /* minutes/role trust */
 #define FANTASY_SCAR_K 0.40    /* position scarcity bump */
 
